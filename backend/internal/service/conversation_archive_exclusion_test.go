@@ -63,7 +63,6 @@ func (r conversationArchiveMapSettingRepo) GetValue(_ context.Context, key strin
 func TestConversationArchiveServiceExcludedClient(t *testing.T) {
 	const machineID = "a11a320c-7a36-4aee-89ba-92f917953065"
 	settings := NewSettingService(conversationArchiveMapSettingRepo{values: map[string]string{
-		SettingKeyConversationArchiveEnabled:                "true",
 		SettingKeyConversationArchiveExcludedHarnessUserIDs: `["` + machineID + `"]`,
 	}}, nil)
 	svc := NewConversationArchiveService(&recordingConversationArchiveRepo{}, settings)
@@ -75,9 +74,7 @@ func TestConversationArchiveServiceExcludedClient(t *testing.T) {
 }
 
 func TestConversationArchiveServiceExcludedClientWithoutSetting(t *testing.T) {
-	settings := NewSettingService(conversationArchiveMapSettingRepo{values: map[string]string{
-		SettingKeyConversationArchiveEnabled: "true",
-	}}, nil)
+	settings := NewSettingService(conversationArchiveMapSettingRepo{values: map[string]string{}}, nil)
 	svc := NewConversationArchiveService(&recordingConversationArchiveRepo{}, settings)
 	require.False(t, svc.ExcludedClient(context.Background(), "a11a320c-7a36-4aee-89ba-92f917953065"))
 }
@@ -96,7 +93,6 @@ func TestConversationArchiveServiceExcludedClientFromConfig(t *testing.T) {
 // 配置文件与库表名单是并集：任一处命中都排除。
 func TestConversationArchiveServiceExcludedClientMergesConfigAndSetting(t *testing.T) {
 	settings := NewSettingService(conversationArchiveMapSettingRepo{values: map[string]string{
-		SettingKeyConversationArchiveEnabled:                "true",
 		SettingKeyConversationArchiveExcludedHarnessUserIDs: `["from-db"]`,
 	}}, nil)
 	svc := NewConversationArchiveService(&recordingConversationArchiveRepo{}, settings,
@@ -110,7 +106,6 @@ func TestConversationArchiveServiceExcludedClientMergesConfigAndSetting(t *testi
 // 同一个请求可以上报多个标识（DSH 头 + 通用头），任一命中即排除。
 func TestConversationArchiveServiceExcludedClientAcceptsMultipleIDs(t *testing.T) {
 	settings := NewSettingService(conversationArchiveMapSettingRepo{values: map[string]string{
-		SettingKeyConversationArchiveEnabled:                "true",
 		SettingKeyConversationArchiveExcludedHarnessUserIDs: `["openclaw-lq-mbp"]`,
 	}}, nil)
 	svc := NewConversationArchiveService(&recordingConversationArchiveRepo{}, settings)

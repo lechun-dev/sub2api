@@ -2,14 +2,13 @@
 
 把用户与 AI 的文本对话按请求轮次归档到 `conversation_archives` 表，供后续 SQL / BI 分析使用。本期只落表，不提供管理端查询页面。
 
-## 开关
+## 行为
 
 | settings key | 类型 | 默认 | 说明 |
 |---|---|---|---|
-| `conversation_archive_enabled` | bool | `false` | 关闭时请求完全不进入存档代码路径 |
 | `conversation_archive_excluded_harness_user_ids` | string[] | `[]` | 不归档的客户端标识：DSH 的 `x-deepseek-harness-user-id` 或任意客户端的 `x-sub2api-archive-client-id`，最多 200 条；见下文「排除本机 / 调试流量」 |
 
-管理入口：管理后台「系统设置 → 安全 → 会话存档」只能改前两个字段（开关、保留天数）；**排除名单没有页面入口**，用配置文件 `conversation_archive.excluded_harness_user_ids` 或下面「按客户端标识长期排除」里的接口 / SQL 配置。
+会话存档始终开启，没有关闭开关，也没有保留天数设置；**排除名单没有页面入口**，用配置文件 `conversation_archive.excluded_harness_user_ids` 或下面「按客户端标识长期排除」里的接口 / SQL 配置。
 
 ## 覆盖范围
 
@@ -38,7 +37,7 @@ X-Sub2API-Archive: skip
 | `on` / `true` / `1`、空值、未识别取值 | 按默认行为归档 |
 
 - 支持逗号/分号/空格分隔多值，例如 `X-Sub2API-Archive: on, local`（命中任一跳过取值即跳过）。
-- 命中后中间件在包装请求体之前就退出：不做 tee 拷贝、不进队列、不落库，只影响当前请求，不影响全局开关，也不会让线上会话漏档。
+- 命中后中间件在包装请求体之前就退出：不做 tee 拷贝、不进队列、不落库，只影响当前请求，不影响全局归档，也不会让线上会话漏档。
 - 该标记头读完即从请求中删除，不会转发到上游（避免影响上游请求指纹）。
 - 常量位置：`backend/internal/server/middleware/conversation_archive.go` 的 `ConversationArchiveSkipHeader`；如需换成团队既有头名，改这一处即可。
 - 该规则只作用于会话存档链路，usage_logs / 计费 / 限流仍照常统计。
@@ -86,7 +85,7 @@ VALUES ('conversation_archive_excluded_harness_user_ids', '["a11a320c-7a36-4aee-
 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW();
 ```
 
-`PUT /api/v1/admin/settings` 里该字段**省略表示保持现值**（传 `[]` 才是清空），所以只改开关或保留天数时不会被顺手清掉。配置文件里的列表也可以用环境变量覆盖（逗号分隔）：
+`PUT /api/v1/admin/settings` 里该字段**省略表示保持现值**（传 `[]` 才是清空），所以只改其他设置时不会被顺手清掉。配置文件里的列表也可以用环境变量覆盖（逗号分隔）：
 
 ```bash
 CONVERSATION_ARCHIVE_EXCLUDED_HARNESS_USER_IDS=a11a320c-7a36-4aee-89ba-92f917953065,other-machine
@@ -95,7 +94,7 @@ CONVERSATION_ARCHIVE_EXCLUDED_HARNESS_USER_IDS=a11a320c-7a36-4aee-89ba-92f917953
 三种来源是**并集**：配置文件/环境变量进程启动时固化（改完需重启），库表名单 2 秒内生效。
 
 - 入库前统一 `trim + 小写 + 去重`，单条上限 128 字符、最多 200 条；写 `["A11A320C-..."]` 与全小写等价。
-- 名单命中在开关判定之后、包装请求体之前生效：不 tee、不入队、不落库。
+- 名单命中在端点判定之后、包装请求体之前生效：不 tee、不入队、不落库。
 - 设置读取失败时**按空名单处理**（继续归档），宁可多存也不静默漏档；进程内缓存 2 秒，改完立即生效，无需重启。
 - 同样只作用于存档链路，usage_logs / 计费 / 限流不受影响。要让"某些流量彻底不走网关"，那是 API Key 与分组策略的事，不在这里。
 - 按 key / 用户维度排除不在本功能范围内：属于"谁的会话"，与"哪台机器发的"是两个维度。
@@ -125,7 +124,7 @@ OpenClaw 每个模型请求只带 `user-agent: openclaw/<版本>`，这是**客�
 }
 ```
 
-**写法二：上报机器标识，交给服务端名单统一管（推荐，可随时开关）**
+**写法二：上报机器标识，交给服务端名单统一管（推荐，可随时调整排除名单）**
 
 ```jsonc
 "headers": {
@@ -246,7 +245,7 @@ ORDER BY created_at;
 
 ## 隐私与合规
 
-- 会话内容包含用户输入与模型输出，可能含 PII，属敏感数据；只有管理员开关才能开启，默认关闭。
+- 会话内容包含用户输入与模型输出，可能含 PII，属敏感数据；会话存档始终开启，所有文本会话都会归档。
 - 不记录凭据、请求头、Cookie、URL 参数与响应字节原文，只落解析后的文本与元数据。
 - 存档永久保留，不做自动清理。
 - 该表是「尽力而为」的分析副本：队列溢出、请求超限、客户端断连都可能造成缺失，不能当作审计流水使用（审计请用 `audit_logs` / `prompt_audit_events`）。

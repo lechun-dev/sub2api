@@ -194,7 +194,7 @@ export default {
         auditRetention: 'Audit Log Retention (days)',
         auditRetentionHint: 'Audit logs older than this are cleaned up automatically. Set to 0 to keep them forever (manual clear only).',
         conversationArchive: 'Conversation Archive',
-        conversationArchiveHint: 'Archive the text conversations between users and AI for later analysis. Only text is stored: images, attachments, tool calls and reasoning are never saved. Off by default; archives are kept forever and never auto-deleted.',
+        conversationArchiveHint: 'Conversation archiving is always on and records text conversations between users and AI. Only text is stored: images, attachments, tool calls and reasoning are never saved. Archives are kept forever and never auto-deleted.',
       },
       panelRateLimit: {
         title: 'Panel API Rate Limiting',

@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"errors"
 	"sync"
 	"testing"
 
@@ -363,22 +362,6 @@ func TestConversationArchiveServiceUsageStatsRejectsInvalidGroup(t *testing.T) {
 	_, _, err := svc.UsageStats(context.Background(), ConversationArchiveFilter{}, "unknown", 0, true)
 	require.Error(t, err)
 	require.Empty(t, repo.statsGroupBy)
-}
-
-func TestConversationArchiveServiceEnabled(t *testing.T) {
-	t.Parallel()
-
-	settings := NewSettingService(conversationArchiveSettingRepo{value: "true"}, nil)
-	svc := NewConversationArchiveService(&recordingConversationArchiveRepo{}, settings)
-	require.True(t, svc.Enabled(context.Background()))
-
-	disabled := NewConversationArchiveService(&recordingConversationArchiveRepo{},
-		NewSettingService(conversationArchiveSettingRepo{value: "false"}, nil))
-	require.False(t, disabled.Enabled(context.Background()))
-
-	failed := NewConversationArchiveService(&recordingConversationArchiveRepo{},
-		NewSettingService(conversationArchiveSettingRepo{err: errors.New("boom")}, nil))
-	require.False(t, failed.Enabled(context.Background()))
 }
 
 func TestExtractConversationGeminiSkipsThoughtParts(t *testing.T) {

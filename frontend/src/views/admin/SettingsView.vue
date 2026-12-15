@@ -1725,7 +1725,6 @@
                     {{ t("admin.settings.security.conversationArchiveHint") }}
                   </p>
                 </div>
-                <Toggle v-model="form.conversation_archive_enabled" />
               </div>
             </div>
           </div>
@@ -9766,7 +9765,6 @@ const form = reactive<SettingsForm>({
   session_binding_enabled: false,
   step_up_enabled: false,
   audit_log_retention_days: 180,
-  conversation_archive_enabled: false,
   login_agreement_enabled: false,
   login_agreement_mode: "modal",
   login_agreement_updated_at: "2026-03-31",
@@ -11473,7 +11471,6 @@ async function saveSettings() {
       audit_log_retention_days: Number.isFinite(form.audit_log_retention_days)
         ? form.audit_log_retention_days
         : 180,
-      conversation_archive_enabled: form.conversation_archive_enabled,
       login_agreement_enabled: form.login_agreement_enabled,
       login_agreement_mode: form.login_agreement_mode,
       login_agreement_updated_at: form.login_agreement_updated_at,

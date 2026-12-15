@@ -65,14 +65,14 @@ func ConversationArchive(archive *service.ConversationArchiveService) gin.Handle
 			return
 		}
 		protocol, pathModel, ok := service.ConversationArchiveTarget(c.Request.Method, c.Request.URL.Path)
-		if !ok || !archive.Enabled(c.Request.Context()) {
+		if !ok {
 			c.Next()
 			return
 		}
 		// DSH 等客户端会自带一个稳定的本机标识；能自定义请求头的客户端（OpenClaw 等）
 		// 则用通用的 x-sub2api-archive-client-id 上报。任一命中排除名单即直接放行，
 		// 这样"本机调试流量不归档"不需要改服务端开关。
-		// 放在开关判定之后，关闭存档或非归档端点时不会多读一次设置。
+		// 放在端点判定之后，非归档端点不会多读一次设置。
 		if archive.ExcludedClient(c.Request.Context(),
 			c.GetHeader(service.ConversationArchiveHarnessUserIDHeader), rawClientID) {
 			c.Next()

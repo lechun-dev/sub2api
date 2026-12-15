@@ -45,7 +45,6 @@ type SystemSettings struct {
 	SessionBindingEnabled               bool     `json:"session_binding_enabled"`  // 会话 IP/UA 绑定
 	StepUpEnabled                       bool     `json:"step_up_enabled"`          // 敏感操作 step-up 2FA
 	AuditLogRetentionDays               int      `json:"audit_log_retention_days"` // 审计日志保留天数
-	ConversationArchiveEnabled          bool     `json:"conversation_archive_enabled"`
 	// ConversationArchiveExcludedHarnessUserIDs 命中这些 DSH 本机标识的请求不归档。
 	ConversationArchiveExcludedHarnessUserIDs []string                 `json:"conversation_archive_excluded_harness_user_ids"`
 	LoginAgreementEnabled                     bool                     `json:"login_agreement_enabled"`

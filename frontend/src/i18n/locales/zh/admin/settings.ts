@@ -194,7 +194,7 @@ export default {
         auditRetention: '操作日志保留天数',
         auditRetentionHint: '超过该天数的操作日志将被自动清理；填 0 表示永久保留（仅支持手动清空）。',
         conversationArchive: '会话存档',
-        conversationArchiveHint: '归档用户与 AI 的文本会话，供后续分析使用。只保存文本内容，图片、附件、工具调用与思考过程不会写入；默认关闭；存档永久保留，不会自动清理。',
+        conversationArchiveHint: '会话存档始终开启，自动归档用户与 AI 的文本会话。只保存文本内容，图片、附件、工具调用与思考过程不会写入；存档永久保留，不会自动清理。',
       },
       panelRateLimit: {
         title: '面板接口限流',

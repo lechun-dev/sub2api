@@ -252,10 +252,6 @@ type ConversationArchiveService struct {
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 
-	enabledMu     sync.Mutex
-	enabledCache  bool
-	enabledExpiry time.Time
-
 	excludedMu     sync.Mutex
 	excludedCache  []string
 	excludedExpiry time.Time
@@ -313,24 +309,6 @@ func (s *ConversationArchiveService) Stop() {
 	}
 	s.cancel()
 	s.wg.Wait()
-}
-
-// Enabled 返回当前是否开启会话存档；使用 2 秒进程内缓存，避免每请求读库。
-func (s *ConversationArchiveService) Enabled(ctx context.Context) bool {
-	if s == nil || s.repo == nil || s.settingService == nil {
-		return false
-	}
-	s.enabledMu.Lock()
-	defer s.enabledMu.Unlock()
-	if time.Now().Before(s.enabledExpiry) {
-		return s.enabledCache
-	}
-	loadCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
-	defer cancel()
-	enabled := s.settingService.IsConversationArchiveEnabled(loadCtx)
-	s.enabledCache = enabled
-	s.enabledExpiry = time.Now().Add(2 * time.Second)
-	return enabled
 }
 
 // ExcludedClient 判断该客户端标识（DSH 的 x-deepseek-harness-user-id）是否在排除名单内，

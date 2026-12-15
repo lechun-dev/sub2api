@@ -261,18 +261,6 @@ func (s *SettingService) IsStepUpEnabled(ctx context.Context) bool {
 	return value == "true"
 }
 
-// IsConversationArchiveEnabled 是否开启会话存档；默认关闭，读取失败时按关闭处理。
-func (s *SettingService) IsConversationArchiveEnabled(ctx context.Context) bool {
-	if s == nil || s.settingRepo == nil {
-		return false
-	}
-	value, err := s.settingRepo.GetValue(ctx, SettingKeyConversationArchiveEnabled)
-	if err != nil {
-		return false
-	}
-	return strings.EqualFold(strings.TrimSpace(value), "true")
-}
-
 // defaultAuditLogRetentionDays 审计日志默认保留天数。
 const defaultAuditLogRetentionDays = 180
 

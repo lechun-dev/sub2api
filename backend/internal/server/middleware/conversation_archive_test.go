@@ -53,10 +53,9 @@ func (r *conversationArchiveTestRepo) snapshot() []*service.ConversationArchive 
 	return append([]*service.ConversationArchive(nil), r.records...)
 }
 
-func newConversationArchiveTestService(t *testing.T, repo service.ConversationArchiveRepository, enabled string) *service.ConversationArchiveService {
+func newConversationArchiveTestService(t *testing.T, repo service.ConversationArchiveRepository) *service.ConversationArchiveService {
 	t.Helper()
-	settings := service.NewSettingService(conversationArchiveTestSettingRepo{value: enabled}, nil)
-	svc := service.NewConversationArchiveService(repo, settings)
+	svc := service.NewConversationArchiveService(repo, nil)
 	svc.Start()
 	t.Cleanup(svc.Stop)
 	return svc
@@ -65,7 +64,7 @@ func newConversationArchiveTestService(t *testing.T, repo service.ConversationAr
 func TestConversationArchiveMiddlewareCapturesTextConversation(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	repo := &conversationArchiveTestRepo{}
-	svc := newConversationArchiveTestService(t, repo, "true")
+	svc := newConversationArchiveTestService(t, repo)
 
 	engine := gin.New()
 	engine.Use(ConversationArchive(svc))
@@ -96,30 +95,10 @@ func TestConversationArchiveMiddlewareCapturesTextConversation(t *testing.T) {
 	require.False(t, records[0].Stream)
 }
 
-func TestConversationArchiveMiddlewareDisabled(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	repo := &conversationArchiveTestRepo{}
-	svc := newConversationArchiveTestService(t, repo, "false")
-
-	engine := gin.New()
-	engine.Use(ConversationArchive(svc))
-	engine.POST("/v1/messages", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"content": []gin.H{{"type": "text", "text": "hi"}}})
-	})
-
-	recorder := httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodPost, "/v1/messages",
-		strings.NewReader(`{"model":"claude","messages":[{"role":"user","content":"hello"}]}`))
-	engine.ServeHTTP(recorder, request)
-
-	svc.Stop()
-	require.Empty(t, repo.snapshot())
-}
-
 func TestConversationArchiveMiddlewareSkipsNonTargetAndErrors(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	repo := &conversationArchiveTestRepo{}
-	svc := newConversationArchiveTestService(t, repo, "true")
+	svc := newConversationArchiveTestService(t, repo)
 
 	engine := gin.New()
 	engine.Use(ConversationArchive(svc))
@@ -169,7 +148,7 @@ func TestConversationArchiveSkipRequested(t *testing.T) {
 func TestConversationArchiveMiddlewareSkipsArchivingWhenMarked(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	repo := &conversationArchiveTestRepo{}
-	svc := newConversationArchiveTestService(t, repo, "true")
+	svc := newConversationArchiveTestService(t, repo)
 
 	var upstreamHeader string
 	var upstreamBody string
@@ -205,7 +184,7 @@ func TestConversationArchiveMiddlewareSkipsArchivingWhenMarked(t *testing.T) {
 func TestConversationArchiveMiddlewareArchivesWhenMarkerIsNotSkipValue(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	repo := &conversationArchiveTestRepo{}
-	svc := newConversationArchiveTestService(t, repo, "true")
+	svc := newConversationArchiveTestService(t, repo)
 
 	var upstreamHeader string
 	engine := gin.New()
@@ -255,7 +234,6 @@ func TestConversationArchiveMiddlewareSkipsExcludedHarnessMachine(t *testing.T) 
 	const machineID = "a11a320c-7a36-4aee-89ba-92f917953065"
 	repo := &conversationArchiveTestRepo{}
 	svc := newConversationArchiveTestServiceWithSettings(t, repo, map[string]string{
-		service.SettingKeyConversationArchiveEnabled:                "true",
 		service.SettingKeyConversationArchiveExcludedHarnessUserIDs: `["` + machineID + `"]`,
 	})
 
@@ -292,7 +270,6 @@ func TestConversationArchiveMiddlewareSkipsExcludedClientIDHeader(t *testing.T) 
 	const clientID = "openclaw-lq-mbp"
 	repo := &conversationArchiveTestRepo{}
 	svc := newConversationArchiveTestServiceWithSettings(t, repo, map[string]string{
-		service.SettingKeyConversationArchiveEnabled:                "true",
 		service.SettingKeyConversationArchiveExcludedHarnessUserIDs: `["` + clientID + `"]`,
 	})
 
