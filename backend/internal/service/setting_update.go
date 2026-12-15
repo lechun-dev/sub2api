@@ -180,7 +180,6 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 	updates[SettingKeyStepUpEnabled] = strconv.FormatBool(settings.StepUpEnabled)
 	updates[SettingKeyAuditLogRetentionDays] = strconv.Itoa(settings.AuditLogRetentionDays)
 	updates[SettingKeyConversationArchiveEnabled] = strconv.FormatBool(settings.ConversationArchiveEnabled)
-	updates[SettingKeyConversationArchiveRetentionDays] = strconv.Itoa(settings.ConversationArchiveRetentionDays)
 	conversationArchiveExcludedHarnessUserIDsJSON, err := json.Marshal(NormalizeConversationArchiveExcludedHarnessUserIDs(settings.ConversationArchiveExcludedHarnessUserIDs))
 	if err != nil {
 		return nil, fmt.Errorf("marshal conversation archive excluded harness user ids: %w", err)

@@ -76,28 +76,6 @@ func (r *conversationArchiveRepository) CreateBatch(ctx context.Context, records
 	return err
 }
 
-func (r *conversationArchiveRepository) DeleteBefore(ctx context.Context, cutoff time.Time, limit int) (int64, error) {
-	if limit <= 0 {
-		return 0, nil
-	}
-	result, err := r.sql.ExecContext(ctx, `
-WITH target AS (
-  SELECT id FROM conversation_archives
-  WHERE created_at < $1
-  ORDER BY created_at ASC, id ASC
-  LIMIT $2
-)
-DELETE FROM conversation_archives WHERE id IN (SELECT id FROM target)`, cutoff, limit)
-	if err != nil {
-		return 0, err
-	}
-	deleted, err := result.RowsAffected()
-	if err != nil {
-		return 0, err
-	}
-	return deleted, nil
-}
-
 func conversationArchiveNullableID(value int64) any {
 	if value <= 0 {
 		return nil

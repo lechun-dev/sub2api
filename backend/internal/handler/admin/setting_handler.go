@@ -151,7 +151,6 @@ func (h *SettingHandler) GetSettings(c *gin.Context) {
 		StepUpEnabled:                                          settings.StepUpEnabled,
 		AuditLogRetentionDays:                                  settings.AuditLogRetentionDays,
 		ConversationArchiveEnabled:                             settings.ConversationArchiveEnabled,
-		ConversationArchiveRetentionDays:                       settings.ConversationArchiveRetentionDays,
 		ConversationArchiveExcludedHarnessUserIDs:              settings.ConversationArchiveExcludedHarnessUserIDs,
 		LoginAgreementEnabled:                                  settings.LoginAgreementEnabled,
 		LoginAgreementMode:                                     settings.LoginAgreementMode,

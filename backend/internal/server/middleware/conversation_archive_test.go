@@ -8,7 +8,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
@@ -34,10 +33,6 @@ func (r *conversationArchiveTestRepo) CreateBatch(_ context.Context, records []*
 	defer r.mu.Unlock()
 	r.records = append(r.records, records...)
 	return nil
-}
-
-func (r *conversationArchiveTestRepo) DeleteBefore(context.Context, time.Time, int) (int64, error) {
-	return 0, nil
 }
 
 func (r *conversationArchiveTestRepo) List(context.Context, service.ConversationArchiveFilter) ([]*service.ConversationArchive, int64, error) {

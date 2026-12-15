@@ -31,10 +31,6 @@ func (r *conversationArchiveHandlerRepo) CreateBatch(context.Context, []*service
 	return nil
 }
 
-func (r *conversationArchiveHandlerRepo) DeleteBefore(context.Context, time.Time, int) (int64, error) {
-	return 0, nil
-}
-
 func (r *conversationArchiveHandlerRepo) List(_ context.Context, filter service.ConversationArchiveFilter) ([]*service.ConversationArchive, int64, error) {
 	r.listCalls++
 	r.lastFilter = filter

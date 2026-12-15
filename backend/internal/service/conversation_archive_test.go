@@ -5,7 +5,6 @@ import (
 	"errors"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -267,15 +266,6 @@ func TestBuildConversationArchiveMarksTruncation(t *testing.T) {
 	require.True(t, record.Truncated)
 }
 
-func TestParseConversationArchiveRetentionDays(t *testing.T) {
-	t.Parallel()
-
-	require.Equal(t, defaultConversationArchiveRetentionDays, parseConversationArchiveRetentionDays(""))
-	require.Equal(t, defaultConversationArchiveRetentionDays, parseConversationArchiveRetentionDays("abc"))
-	require.Equal(t, 30, parseConversationArchiveRetentionDays("30"))
-	require.Equal(t, 0, parseConversationArchiveRetentionDays("-1"))
-}
-
 type recordingConversationArchiveRepo struct {
 	mu              sync.Mutex
 	records         []*ConversationArchive
@@ -293,10 +283,6 @@ func (r *recordingConversationArchiveRepo) CreateBatch(_ context.Context, record
 		r.records = append(r.records, record)
 	}
 	return nil
-}
-
-func (r *recordingConversationArchiveRepo) DeleteBefore(context.Context, time.Time, int) (int64, error) {
-	return 0, nil
 }
 
 func (r *recordingConversationArchiveRepo) List(context.Context, ConversationArchiveFilter) ([]*ConversationArchive, int64, error) {

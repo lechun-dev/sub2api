@@ -54,23 +54,6 @@ func TestConversationArchiveRepositoryCreateBatchEmpty(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-func TestConversationArchiveRepositoryDeleteBefore(t *testing.T) {
-	t.Parallel()
-
-	db, mock := newSQLMock(t)
-	repo := NewConversationArchiveRepository(db)
-
-	cutoff := time.Now().UTC().AddDate(0, 0, -90)
-	mock.ExpectExec("DELETE FROM conversation_archives").
-		WithArgs(cutoff, 5000).
-		WillReturnResult(sqlmock.NewResult(0, 3))
-
-	deleted, err := repo.DeleteBefore(context.Background(), cutoff, 5000)
-	require.NoError(t, err)
-	require.Equal(t, int64(3), deleted)
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
 func conversationArchiveListRowColumns(includeContent bool) []string {
 	columns := []string{
 		"id", "request_id", "user_id", "username", "email", "api_key_id", "group_id", "group_name", "group_platform", "protocol", "endpoint", "model",

@@ -39,10 +39,6 @@ const (
 	conversationArchiveQueueCapacity = 8192
 	conversationArchiveBatchSize     = 100
 	conversationArchiveFlushInterval = 500 * time.Millisecond
-
-	conversationArchiveRetentionInterval     = 24 * time.Hour
-	conversationArchiveRetentionStartupDelay = 5 * time.Minute
-	conversationArchiveRetentionBatchSize    = 5000
 )
 
 // ConversationArchiveMessage 是归档中的一条文本消息；图片/工具/思考内容不落库。
@@ -145,7 +141,6 @@ type ConversationArchiveFilter struct {
 // ConversationArchiveRepository 持久化会话存档。
 type ConversationArchiveRepository interface {
 	CreateBatch(ctx context.Context, records []*ConversationArchive) error
-	DeleteBefore(ctx context.Context, cutoff time.Time, limit int) (int64, error)
 	List(ctx context.Context, filter ConversationArchiveFilter) ([]*ConversationArchive, int64, error)
 	GetByID(ctx context.Context, id int64) (*ConversationArchive, error)
 	Stats(ctx context.Context, filter ConversationArchiveFilter, groupBy string, limit int, descending bool) ([]*ConversationArchiveAggregate, *ConversationArchiveTotals, error)
@@ -246,7 +241,7 @@ type ConversationArchiveCaptureInput struct {
 	Headers       map[string]string
 }
 
-// ConversationArchiveService 负责会话存档的开关判定、异步批量落库与保留期清理。
+// ConversationArchiveService 负责会话存档的开关判定与异步批量落库（永久保留，不自动清理）。
 type ConversationArchiveService struct {
 	repo           ConversationArchiveRepository
 	settingService *SettingService
@@ -302,14 +297,13 @@ func NewConversationArchiveService(repo ConversationArchiveRepository, settingSe
 	return svc
 }
 
-// Start 启动异步写入与保留期清理协程。
+// Start 启动异步写入协程（存档永久保留，不做自动清理）。
 func (s *ConversationArchiveService) Start() {
 	if s == nil || s.repo == nil {
 		return
 	}
-	s.wg.Add(2)
+	s.wg.Add(1)
 	go s.runWriter()
-	go s.runRetentionLoop()
 }
 
 // Stop 停止服务并尽量落盘队列中剩余记录。
@@ -452,56 +446,6 @@ func (s *ConversationArchiveService) runWriter() {
 			}
 		case <-ticker.C:
 			flush()
-		}
-	}
-}
-
-// runRetentionLoop 按保留期定期删除过期存档；多实例并发删除幂等。
-func (s *ConversationArchiveService) runRetentionLoop() {
-	defer s.wg.Done()
-
-	startupTimer := time.NewTimer(conversationArchiveRetentionStartupDelay)
-	defer startupTimer.Stop()
-	select {
-	case <-s.ctx.Done():
-		return
-	case <-startupTimer.C:
-	}
-
-	ticker := time.NewTicker(conversationArchiveRetentionInterval)
-	defer ticker.Stop()
-
-	s.runRetentionOnce()
-	for {
-		select {
-		case <-s.ctx.Done():
-			return
-		case <-ticker.C:
-			s.runRetentionOnce()
-		}
-	}
-}
-
-func (s *ConversationArchiveService) runRetentionOnce() {
-	if s.settingService == nil {
-		return
-	}
-	ctx, cancel := context.WithTimeout(s.ctx, 10*time.Minute)
-	defer cancel()
-
-	days := s.settingService.GetConversationArchiveRetentionDays(ctx)
-	if days <= 0 {
-		return // <=0 表示永久保留
-	}
-	cutoff := time.Now().UTC().AddDate(0, 0, -days)
-	for {
-		deleted, err := s.repo.DeleteBefore(ctx, cutoff, conversationArchiveRetentionBatchSize)
-		if err != nil {
-			logger.L().Warn("conversation archive retention cleanup failed", zap.Error(err))
-			return
-		}
-		if deleted == 0 {
-			return
 		}
 	}
 }

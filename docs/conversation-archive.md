@@ -2,12 +2,11 @@
 
 把用户与 AI 的文本对话按请求轮次归档到 `conversation_archives` 表，供后续 SQL / BI 分析使用。本期只落表，不提供管理端查询页面。
 
-## 开关与保留期
+## 开关
 
 | settings key | 类型 | 默认 | 说明 |
 |---|---|---|---|
 | `conversation_archive_enabled` | bool | `false` | 关闭时请求完全不进入存档代码路径 |
-| `conversation_archive_retention_days` | int | `90` | `<=0` 表示永久保留；清理任务每 24h 执行一次，分批删除 |
 | `conversation_archive_excluded_harness_user_ids` | string[] | `[]` | 不归档的客户端标识：DSH 的 `x-deepseek-harness-user-id` 或任意客户端的 `x-sub2api-archive-client-id`，最多 200 条；见下文「排除本机 / 调试流量」 |
 
 管理入口：管理后台「系统设置 → 安全 → 会话存档」只能改前两个字段（开关、保留天数）；**排除名单没有页面入口**，用配置文件 `conversation_archive.excluded_harness_user_ids` 或下面「按客户端标识长期排除」里的接口 / SQL 配置。
@@ -249,7 +248,7 @@ ORDER BY created_at;
 
 - 会话内容包含用户输入与模型输出，可能含 PII，属敏感数据；只有管理员开关才能开启，默认关闭。
 - 不记录凭据、请求头、Cookie、URL 参数与响应字节原文，只落解析后的文本与元数据。
-- 保留期到期自动删除；多实例并发清理幂等。
+- 存档永久保留，不做自动清理。
 - 该表是「尽力而为」的分析副本：队列溢出、请求超限、客户端断连都可能造成缺失，不能当作审计流水使用（审计请用 `audit_logs` / `prompt_audit_events`）。
 
 ## 查询接口（管理员 / AI 只读）
