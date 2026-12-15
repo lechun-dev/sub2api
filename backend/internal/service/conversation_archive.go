@@ -28,8 +28,6 @@ const (
 
 	// ConversationArchiveRequestLimitBytes 单个请求体最多归档多少字节，超出则不存档该请求。
 	ConversationArchiveRequestLimitBytes = 8 << 20 // 8 MiB，覆盖带图片/长上下文的请求
-	conversationArchiveMaxMessageRunes   = 32768
-	conversationArchiveMaxMessagesRunes  = 131072
 	conversationArchiveSessionKeyRunes   = 128
 
 	conversationArchiveQueueCapacity = 8192
@@ -583,7 +581,10 @@ func BuildConversationArchive(input ConversationArchiveCaptureInput) *Conversati
 		return nil
 	}
 	sessionKey := conversationArchiveSessionKey(input.Headers, protocol, input.RequestBytes)
-	messages, messagesTruncated := limitConversationArchiveMessages(messages)
+	messages = currentTurnUserMessages(messages)
+	if len(messages) == 0 {
+		return nil
+	}
 	tokenUsage := ExtractConversationUsage(protocol, stream, input.ResponseBytes)
 
 	createdAt := time.Now().UTC()
@@ -605,9 +606,19 @@ func BuildConversationArchive(input ConversationArchiveCaptureInput) *Conversati
 		CachedInputTokens: tokenUsage.CachedInputTokens,
 		RequestBytes:      len(input.RequestBytes),
 		ResponseBytes:     len(input.ResponseBytes),
-		Truncated:         messagesTruncated,
+		Truncated:         false,
 		CreatedAt:         createdAt,
 	}
+}
+
+// currentTurnUserMessages 只保留当前这一轮的用户文本，历史消息由之前的请求记录负责。
+func currentTurnUserMessages(messages []ConversationArchiveMessage) []ConversationArchiveMessage {
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role == "user" && strings.TrimSpace(messages[i].Content) != "" {
+			return []ConversationArchiveMessage{messages[i]}
+		}
+	}
+	return nil
 }
 
 func conversationArchiveSessionKey(headers map[string]string, protocol string, body []byte) string {
@@ -633,26 +644,6 @@ func conversationArchiveSessionKey(headers map[string]string, protocol string, b
 	return ""
 }
 
-func limitConversationArchiveMessages(messages []ConversationArchiveMessage) ([]ConversationArchiveMessage, bool) {
-	truncated := false
-	out := make([]ConversationArchiveMessage, 0, len(messages))
-	total := 0
-	for _, message := range messages {
-		content, cut := truncateRunes(message.Content, conversationArchiveMaxMessageRunes)
-		if cut {
-			truncated = true
-		}
-		if total+len([]rune(content)) > conversationArchiveMaxMessagesRunes {
-			truncated = true
-			break
-		}
-		total += len([]rune(content))
-		out = append(out, ConversationArchiveMessage{Role: message.Role, Content: content})
-	}
-	return out, truncated
-}
-
-// truncateRunes 按字符数截断。
 func truncateRunes(value string, limit int) (string, bool) {
 	if limit <= 0 || value == "" {
 		return value, false

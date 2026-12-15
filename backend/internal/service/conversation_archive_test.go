@@ -394,3 +394,19 @@ func TestBuildConversationArchiveKeepsFullFinalResponse(t *testing.T) {
 	require.Equal(t, len(text), len(record.ResponseText))
 	require.False(t, record.Truncated)
 }
+
+func TestBuildConversationArchiveKeepsOnlyCurrentUserMessage(t *testing.T) {
+	t.Parallel()
+
+	record := BuildConversationArchive(ConversationArchiveCaptureInput{
+		Protocol: ConversationArchiveProtocolAnthropicMessages,
+		RequestBytes: []byte(`{"model":"claude","system":"sys","messages":[` +
+			`{"role":"user","content":"first"},` +
+			`{"role":"assistant","content":"answer-1"},` +
+			`{"role":"user","content":"current question"}]}`),
+		ResponseBytes: []byte(`{"content":[{"type":"text","text":"final answer"}]}`),
+	})
+	require.NotNil(t, record)
+	require.Equal(t, []ConversationArchiveMessage{{Role: "user", Content: "current question"}}, record.Messages)
+	require.Equal(t, "final answer", record.ResponseText)
+}

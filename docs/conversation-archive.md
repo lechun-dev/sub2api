@@ -21,7 +21,7 @@
 
 **不归档**：`/v1/messages/count_tokens`、embeddings、images、audio、video、seedance 等非对话端点；Responses WebSocket（连接被 hijack，中间件拿不到帧，本期不覆盖）。
 
-**只保存最终可见答复**：只有助手返回了可见文本的请求才归档；纯 thinking / 工具调用轮次不写库。图片、附件、工具调用参数、tool_result、思考过程仍不保存。
+**只保存最终可见答复**：只有助手返回了可见文本的请求才归档；纯 thinking / 工具调用轮次不写库。用户侧只保存当前这一轮的用户消息，历史消息由之前的请求记录负责。图片、附件、工具调用参数、tool_result、思考过程仍不保存。
 
 ## 排除本机 / 调试流量
 
@@ -202,11 +202,11 @@ WHERE user_id = <uid> AND created_at >= now() - interval '5 minutes';
 | `stream` | 客户端是否收到 SSE |
 | `status_code` | 只归档 2xx，便于过滤 |
 | `session_key` | 优先取 `session_id` / `x-session-id` / `conversation_id` 请求头，其次 Responses 的 `previous_response_id` / `conversation` |
-| `request_messages` | `[{role, content}]` JSONB，仅文本 |
+| `request_messages` | `[{role, content}]` JSONB，仅当前一轮用户文本，不含历史；新记录不截断 |
 | `response_text` | 助手文本（SSE 已拼接） |
 | `input_tokens` / `output_tokens` / `cached_input_tokens` | 从本次响应解析的 token 用量；上游未返回时为 NULL（未知，不是 0） |
 | `request_bytes` / `response_bytes` | 实际捕获字节数，用于发现异常大请求 |
-| `truncated` | 请求消息内容被截断；最终回复不截断 |
+| `truncated` | 历史记录可能为 true；新记录不截断（请求超 8 MiB 会整条放弃） |
 | `created_at` | 归档时间（UTC） |
 
 索引：`created_at`、`(user_id, created_at DESC)`、`(model, created_at DESC)`、`session_key`。
@@ -215,8 +215,8 @@ WHERE user_id = <uid> AND created_at >= now() - interval '5 minutes';
 
 - 网关中间件在 API Key 鉴权之后包装请求体（tee）与响应 Writer（tee），请求结束后解析并异步入队；不侵入 8+8 个流式/非流式转发函数。
 - 请求体上限 8 MiB：超过直接放弃该请求（避免保存不完整对话）。
-- 请求消息单条 32K 字符、全部消息 128K 字符，超出截断。
-- 最终助手回复完整保存，不设捕获上限、不做字符截断；纯 thinking / 工具调用轮次不写库。
+- 当前一轮用户消息与最终助手回复均完整保存，不设捕获上限、不做字符截断；请求体超过 8 MiB 整条放弃。
+- 纯 thinking / 工具调用轮次不写库。
 - 独立有界队列（8192）+ 批量写入（100 条 / 500ms），溢出丢弃并计数；存档是可丢失的派生数据，不阻塞也不重试。
 - 进程关停时先排空队列再落盘。
 
@@ -333,5 +333,5 @@ curl -sG https://your-host/api/v1/admin/conversation-archives \
 1. 先不带 `include_content` 翻页，按元数据定位候选记录，减少上下文占用。
 2. 对候选记录用详情接口（或小页 `include_content=true`）取原文。
 3. `keyword` 是 `ILIKE '%...%'`，大表上请始终带 `start_time`/`end_time` 或用户维度，避免全表扫描。
-4. `truncated=true` 表示请求消息被截断（请求超 8 MiB 会整条放弃，不会出现半条对话）；最终回复不截断。
+4. `truncated=true` 仅可能出现在历史记录；新记录不截断（请求超 8 MiB 会整条放弃，不会出现半条对话）。
 5. token 用量来自客户端收到的响应（Anthropic / OpenAI / Gemini 的 usage 字段）；上游流式不返回 usage 时为空，不要当作 0 参与均值计算，口径以 `usage_logs` 为准。
