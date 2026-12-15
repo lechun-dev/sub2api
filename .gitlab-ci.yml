@@ -1,0 +1,141 @@
+stages:
+  - verify
+  - build
+  - deploy
+
+variables:
+  GIT_DEPTH: "20"
+  DEPLOY_TOOLS_IMAGE: registry.lechun.cc/platform-templates/gitlab-ci-templates/deploy-tools:1.0.0
+  DEPLOY_APP_DIR: /opt/sub2api/deploy
+
+default:
+  interruptible: true
+
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS'
+      when: never
+    - if: '$CI_COMMIT_BRANCH'
+    - if: '$CI_COMMIT_TAG'
+
+verify:backend:
+  stage: verify
+  image: golang:1.27.3
+  before_script:
+    - bash .github/scripts/check-conversation-archive.sh
+  script:
+    - cd backend
+    - go test -tags=unit ./...
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH'
+    - if: '$CI_COMMIT_TAG'
+
+verify:frontend:
+  stage: verify
+  image: node:24-alpine
+  before_script:
+    - corepack enable
+    - corepack prepare pnpm@9 --activate
+    - cd frontend
+    - pnpm install --frozen-lockfile
+  script:
+    - pnpm run check:i18n
+    - pnpm run typecheck
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH'
+    - if: '$CI_COMMIT_TAG'
+
+build:image:
+  stage: build
+  image: docker:27.5.1
+  services:
+    - name: docker:27.5.1-dind
+      command:
+        - "--tls=false"
+        - "--registry-mirror=https://adnajrgo.mirror.aliyuncs.com"
+  variables:
+    DOCKER_HOST: tcp://docker:2375
+    DOCKER_TLS_CERTDIR: ""
+  needs:
+    - verify:backend
+    - verify:frontend
+  before_script:
+    - docker version
+    - echo "$CI_REGISTRY_PASSWORD" | docker login "$CI_REGISTRY" -u "$CI_REGISTRY_USER" --password-stdin
+  script:
+    - |
+      set -eu
+      VERSION="${CI_COMMIT_TAG#v}"
+      docker build \
+        --build-arg "VERSION=$VERSION" \
+        --build-arg "COMMIT=$CI_COMMIT_SHA" \
+        -t "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA" \
+        .
+      docker push "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA"
+      if [ "$CI_COMMIT_BRANCH" = "$CI_DEFAULT_BRANCH" ]; then
+        docker tag "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA" "$CI_REGISTRY_IMAGE:latest"
+        docker push "$CI_REGISTRY_IMAGE:latest"
+      fi
+      if [ -n "$CI_COMMIT_TAG" ]; then
+        docker tag "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA" "$CI_REGISTRY_IMAGE:${CI_COMMIT_TAG#v}"
+        docker push "$CI_REGISTRY_IMAGE:${CI_COMMIT_TAG#v}"
+      fi
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_COMMIT_TAG'
+
+deploy:openclaw:
+  stage: deploy
+  image: "$DEPLOY_TOOLS_IMAGE"
+  needs:
+    - build:image
+  environment:
+    name: production
+    url: https://sub2api.lechun.cc
+  resource_group: sub2api-openclaw
+  before_script:
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - install -m 600 "$DEPLOY_SSH_PRIVATE_KEY" ~/.ssh/id_gitlab_deploy
+    - printf 'Host %s\n  StrictHostKeyChecking accept-new\n' "$DEPLOY_HOST_OPENCLAW" >> ~/.ssh/config
+    - chmod 600 ~/.ssh/config
+  script:
+    - |
+      set -euo pipefail
+      IMAGE="$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA"
+      SSH_OPTS=(-i ~/.ssh/id_gitlab_deploy -p "$DEPLOY_SSH_PORT" -o UserKnownHostsFile=~/.ssh/known_hosts)
+      printf '%s' "$CI_JOB_TOKEN" | ssh "${SSH_OPTS[@]}" "$DEPLOY_USER@$DEPLOY_HOST_OPENCLAW" \
+        "docker login '$CI_REGISTRY' -u gitlab-ci-token --password-stdin"
+      ssh "${SSH_OPTS[@]}" "$DEPLOY_USER@$DEPLOY_HOST_OPENCLAW" \
+        "cd '$DEPLOY_APP_DIR' && SUB2API_IMAGE='$IMAGE' bash -s" <<'REMOTE'
+      set -euo pipefail
+      cd /opt/sub2api/deploy
+      PREV="$(docker inspect sub2api --format '{{.Config.Image}}' 2>/dev/null || true)"
+      echo "previous image: ${PREV:-none}"
+      echo "new image: ${SUB2API_IMAGE}"
+      docker compose --env-file .env -f docker-compose.local.yml pull sub2api
+      docker compose --env-file .env -f docker-compose.local.yml up -d --remove-orphans
+      ok=0
+      for i in $(seq 1 20); do
+        sleep 3
+        if curl -fsS -m 3 http://127.0.0.1:18080/actuator/health >/dev/null 2>&1; then ok=1; break; fi
+      done
+      if [ "$ok" = "1" ]; then
+        docker compose --env-file .env -f docker-compose.local.yml ps
+        exit 0
+      fi
+      echo "health check failed; rolling back to ${PREV:-previous image}" >&2
+      docker logs --tail 30 sub2api >&2 || true
+      if [ -n "$PREV" ]; then
+        SUB2API_IMAGE="$PREV" docker compose --env-file .env -f docker-compose.local.yml up -d --remove-orphans
+        sleep 10
+        curl -fsS -m 3 http://127.0.0.1:18080/actuator/health >/dev/null 2>&1 || true
+      fi
+      exit 1
+      REMOTE
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      when: manual
