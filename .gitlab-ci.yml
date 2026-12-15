@@ -5,6 +5,8 @@ stages:
 
 variables:
   GIT_DEPTH: "20"
+  GOPROXY: "https://goproxy.cn,direct"
+  GOSUMDB: "sum.golang.google.cn"
   DEPLOY_TOOLS_IMAGE: registry.lechun.cc/platform-templates/gitlab-ci-templates/deploy-tools:1.0.0
   DEPLOY_APP_DIR: /opt/sub2api/deploy
 
@@ -72,6 +74,7 @@ build:image:
       docker build \
         --build-arg "VERSION=$VERSION" \
         --build-arg "COMMIT=$CI_COMMIT_SHA" \
+        --build-arg "NPM_CONFIG_REGISTRY=https://registry.npmmirror.com" \
         -t "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA" \
         .
       docker push "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA"
