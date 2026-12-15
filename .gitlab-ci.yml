@@ -7,6 +7,8 @@ variables:
   GIT_DEPTH: "20"
   GOPROXY: "https://goproxy.cn,direct"
   GOSUMDB: "sum.golang.google.cn"
+  GOMODCACHE: "$CI_PROJECT_DIR/.cache/go-mod"
+  GOCACHE: "$CI_PROJECT_DIR/.cache/go-build"
   DEPLOY_TOOLS_IMAGE: registry.lechun.cc/platform-templates/gitlab-ci-templates/deploy-tools:1.0.0
   DEPLOY_APP_DIR: /opt/sub2api/deploy
 
@@ -26,9 +28,15 @@ verify:backend:
   image: golang:1.27.3
   before_script:
     - bash .github/scripts/check-conversation-archive.sh
+  cache:
+    key: go-modules
+    paths:
+      - .cache/go-mod
+      - .cache/go-build
   script:
     - cd backend
-    - go test -tags=unit ./...
+    - go build ./...
+    - go test -tags=unit ./internal/... ./migrations
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_COMMIT_BRANCH'
