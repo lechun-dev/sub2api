@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"testing"
 
@@ -252,19 +253,6 @@ func TestBuildConversationArchiveRejectsOversizedRequest(t *testing.T) {
 	require.Nil(t, record)
 }
 
-func TestBuildConversationArchiveMarksTruncation(t *testing.T) {
-	t.Parallel()
-
-	record := BuildConversationArchive(ConversationArchiveCaptureInput{
-		Protocol:      ConversationArchiveProtocolAnthropicMessages,
-		RequestBytes:  []byte(`{"model":"claude","messages":[{"role":"user","content":"hi"}]}`),
-		ResponseBytes: []byte(`{"content":[{"type":"text","text":"hello"}]}`),
-		ResponseLimit: 5,
-	})
-	require.NotNil(t, record)
-	require.True(t, record.Truncated)
-}
-
 type recordingConversationArchiveRepo struct {
 	mu              sync.Mutex
 	records         []*ConversationArchive
@@ -390,4 +378,19 @@ func TestExtractConversationGeminiSkipsThoughtParts(t *testing.T) {
 			"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"answer\"}]}}]}\n\n"))
 	require.True(t, ok)
 	require.Equal(t, "answer", streamed)
+}
+
+func TestBuildConversationArchiveKeepsFullFinalResponse(t *testing.T) {
+	t.Parallel()
+
+	text := strings.Repeat("a", 70000)
+	body := `{"content":[{"type":"text","text":"` + text + `"}]}`
+	record := BuildConversationArchive(ConversationArchiveCaptureInput{
+		Protocol:      ConversationArchiveProtocolAnthropicMessages,
+		RequestBytes:  []byte(`{"model":"claude","messages":[{"role":"user","content":"hi"}]}`),
+		ResponseBytes: []byte(body),
+	})
+	require.NotNil(t, record)
+	require.Equal(t, len(text), len(record.ResponseText))
+	require.False(t, record.Truncated)
 }

@@ -28,13 +28,9 @@ const (
 
 	// ConversationArchiveRequestLimitBytes 单个请求体最多归档多少字节，超出则不存档该请求。
 	ConversationArchiveRequestLimitBytes = 8 << 20 // 8 MiB，覆盖带图片/长上下文的请求
-	// ConversationArchiveResponseLimitBytes 单个响应最多捕获多少字节，超出后标记 truncated。
-	ConversationArchiveResponseLimitBytes = 4 << 20 // 4 MiB
-
-	conversationArchiveMaxMessageRunes  = 32768
-	conversationArchiveMaxMessagesRunes = 131072
-	conversationArchiveMaxResponseRunes = 65536
-	conversationArchiveSessionKeyRunes  = 128
+	conversationArchiveMaxMessageRunes   = 32768
+	conversationArchiveMaxMessagesRunes  = 131072
+	conversationArchiveSessionKeyRunes   = 128
 
 	conversationArchiveQueueCapacity = 8192
 	conversationArchiveBatchSize     = 100
@@ -237,7 +233,6 @@ type ConversationArchiveCaptureInput struct {
 	RequestBytes  []byte
 	ResponseBytes []byte
 	RequestLimit  int
-	ResponseLimit int
 	Headers       map[string]string
 }
 
@@ -444,6 +439,11 @@ func NewBoundedBuffer(limit int) *BoundedBuffer {
 	return &BoundedBuffer{limit: limit}
 }
 
+// NewUnboundedBuffer 创建不设上限的缓冲（用于完整保存最终响应）。
+func NewUnboundedBuffer() *BoundedBuffer {
+	return &BoundedBuffer{limit: -1}
+}
+
 // Write 实现 io.Writer。
 func (b *BoundedBuffer) Write(p []byte) {
 	if b == nil || len(p) == 0 {
@@ -451,15 +451,17 @@ func (b *BoundedBuffer) Write(p []byte) {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	remaining := b.limit - b.buf.Len()
-	if remaining <= 0 {
-		b.truncated = true
-		return
-	}
-	if len(p) > remaining {
-		_, _ = b.buf.Write(p[:remaining])
-		b.truncated = true
-		return
+	if b.limit > 0 {
+		remaining := b.limit - b.buf.Len()
+		if remaining <= 0 {
+			b.truncated = true
+			return
+		}
+		if len(p) > remaining {
+			_, _ = b.buf.Write(p[:remaining])
+			b.truncated = true
+			return
+		}
 	}
 	_, _ = b.buf.Write(p)
 }
@@ -582,7 +584,6 @@ func BuildConversationArchive(input ConversationArchiveCaptureInput) *Conversati
 	}
 	sessionKey := conversationArchiveSessionKey(input.Headers, protocol, input.RequestBytes)
 	messages, messagesTruncated := limitConversationArchiveMessages(messages)
-	responseText, responseTruncated := truncateRunes(responseText, conversationArchiveMaxResponseRunes)
 	tokenUsage := ExtractConversationUsage(protocol, stream, input.ResponseBytes)
 
 	createdAt := time.Now().UTC()
@@ -604,7 +605,7 @@ func BuildConversationArchive(input ConversationArchiveCaptureInput) *Conversati
 		CachedInputTokens: tokenUsage.CachedInputTokens,
 		RequestBytes:      len(input.RequestBytes),
 		ResponseBytes:     len(input.ResponseBytes),
-		Truncated:         messagesTruncated || responseTruncated || (input.ResponseLimit > 0 && len(input.ResponseBytes) >= input.ResponseLimit),
+		Truncated:         messagesTruncated,
 		CreatedAt:         createdAt,
 	}
 }

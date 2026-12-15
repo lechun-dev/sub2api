@@ -83,7 +83,7 @@ func ConversationArchive(archive *service.ConversationArchiveService) gin.Handle
 		if c.Request.Body != nil {
 			c.Request.Body = service.NewTeeReadCloser(c.Request.Body, requestBuffer)
 		}
-		responseBuffer := service.NewBoundedBuffer(service.ConversationArchiveResponseLimitBytes)
+		responseBuffer := service.NewUnboundedBuffer()
 		originalWriter := c.Writer
 		c.Writer = &conversationArchiveResponseWriter{ResponseWriter: originalWriter, buffer: responseBuffer}
 
@@ -112,10 +112,9 @@ func ConversationArchive(archive *service.ConversationArchiveService) gin.Handle
 			RequestBytes:  requestBuffer.Bytes(),
 			ResponseBytes: responseBuffer.Bytes(),
 			RequestLimit:  service.ConversationArchiveRequestLimitBytes,
-			ResponseLimit: service.ConversationArchiveResponseLimitBytes,
 			Headers:       conversationArchiveSessionHeaders(c),
 		})
-		if record != nil {
+		if record != nil && strings.TrimSpace(record.ResponseText) != "" {
 			archive.Record(record)
 		}
 	}

@@ -302,3 +302,23 @@ func TestConversationArchiveMiddlewareSkipsExcludedClientIDHeader(t *testing.T) 
 	require.Len(t, records, 1, "只有未命中名单的客户端应留下存档")
 	require.Equal(t, "claude-sonnet-4", records[0].Model)
 }
+
+func TestConversationArchiveMiddlewareSkipsEmptyFinalResponse(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	repo := &conversationArchiveTestRepo{}
+	svc := newConversationArchiveTestService(t, repo)
+
+	engine := gin.New()
+	engine.Use(ConversationArchive(svc))
+	engine.POST("/v1/messages", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"content": []gin.H{{"type": "thinking", "thinking": "internal"}}})
+	})
+
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodPost, "/v1/messages",
+		strings.NewReader(`{"model":"claude","messages":[{"role":"user","content":"hello"}]}`))
+	engine.ServeHTTP(recorder, request)
+
+	svc.Stop()
+	require.Empty(t, repo.snapshot(), "没有最终可见文本的响应不应归档")
+}
