@@ -1167,7 +1167,8 @@ func TestNormalizeDeepSeekResponsesRequestBodyRepairsToolPairing(t *testing.T) {
 	}
 	body := []byte(`{"model":"deepseek-v4-pro","store":true,"previous_response_id":"resp_123","reasoning":{"effort":"high"},"input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]},{"type":"function_call","call_id":"call_123","name":"lookup","arguments":"{}"}]}`)
 
-	normalized := normalizeDeepSeekResponsesRequestBody(account, body)
+	normalized, err := normalizeDeepSeekResponsesRequestBody(account, body)
+	require.NoError(t, err)
 	require.False(t, gjson.GetBytes(normalized, "store").Bool())
 	require.False(t, gjson.GetBytes(normalized, "previous_response_id").Exists())
 	require.Equal(t, "high", gjson.GetBytes(normalized, "reasoning.effort").String())
@@ -1176,7 +1177,9 @@ func TestNormalizeDeepSeekResponsesRequestBodyRepairsToolPairing(t *testing.T) {
 	require.Equal(t, "call_123", gjson.GetBytes(normalized, "input.2.call_id").String())
 	require.Equal(t, openAIResponsesMissingToolOutputPlaceholder, gjson.GetBytes(normalized, "input.2.output").String())
 
-	require.Equal(t, string(normalized), string(normalizeDeepSeekResponsesRequestBody(account, normalized)))
+	normalizedAgain, err := normalizeDeepSeekResponsesRequestBody(account, normalized)
+	require.NoError(t, err)
+	require.Equal(t, string(normalized), string(normalizedAgain))
 }
 
 // TestGetAnthropicAPIKeyAuthScheme_CNProvider CN 账号可经 extra 覆写鉴权方案，
