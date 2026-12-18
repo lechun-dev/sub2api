@@ -25,7 +25,7 @@ workflow:
 
 verify:backend:
   stage: verify
-  image: golang:1.27.3
+  image: golang:1.27.5
   before_script:
     - bash .github/scripts/check-conversation-archive.sh
   cache:
