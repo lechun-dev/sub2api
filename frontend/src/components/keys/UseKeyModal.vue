@@ -1321,6 +1321,7 @@ function generateRoutedCodexFiles(
     deepseek: 'deepseek-v4-pro',
     minimax: 'MiniMax-M3',
     opencode_go: 'glm-5.3',
+    openrouter: 'openrouter/auto',
     ollama_cloud: 'gpt-oss:120b',
     composite: 'gpt-6.1-sol'
   }
@@ -1340,6 +1341,7 @@ function generateRoutedCodexFiles(
     typesafe: 'TypeSafe / Jev',
     command_code: 'Command Code',
     cline: 'Cline',
+    openrouter: 'OpenRouter',
     ollama_cloud: 'Ollama Cloud',
     composite: 'Composite'
   }

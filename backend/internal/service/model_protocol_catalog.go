@@ -155,8 +155,14 @@ func parseModelProtocolCatalog(body []byte) (map[string][]string, error) {
 		if id == "" {
 			continue
 		}
+		endpointValues := gjson.GetBytes(raw, "supported_endpoints")
+		if !endpointValues.IsArray() {
+			// OpenRouter /api/v1/models exposes `endpoints` (full API paths);
+			// other aggregators (Command Code) use `supported_endpoints`.
+			endpointValues = gjson.GetBytes(raw, "endpoints")
+		}
 		var protocols []string
-		for _, endpoint := range gjson.GetBytes(raw, "supported_endpoints").Array() {
+		for _, endpoint := range endpointValues.Array() {
 			protocol := modelEndpointProtocol(endpoint.String())
 			if protocol != "" && !slices.Contains(protocols, protocol) {
 				protocols = append(protocols, protocol)

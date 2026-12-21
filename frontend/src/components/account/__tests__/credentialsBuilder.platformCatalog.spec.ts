@@ -59,16 +59,16 @@ const legacyZenRules = [
 ]
 
 function legacyIsMultiProtocol(platform: string): boolean {
-  return ['kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go', 'command_code', 'cline', 'ollama_cloud'].includes(platform)
+  return ['kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go', 'command_code', 'cline', 'openrouter', 'ollama_cloud'].includes(platform)
 }
 
 function legacySupportsResponses(platform: string): boolean {
-  return ['deepseek', 'kimi', 'minimax', 'opencode_go', 'command_code', 'ollama_cloud'].includes(platform)
+  return ['deepseek', 'kimi', 'minimax', 'opencode_go', 'command_code', 'openrouter', 'ollama_cloud'].includes(platform)
 }
 
 function legacyHeaderOverride(platform: string, type: string): boolean {
   // ollama_cloud：后端 IsHeaderOverrideCapable 一直放行 apikey，旧前端漏列，改由清单驱动后对齐。
-  if (['anthropic', 'openai', 'kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go', 'command_code', 'cline', 'ollama_cloud'].includes(platform)) {
+  if (['anthropic', 'openai', 'kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go', 'command_code', 'cline', 'openrouter', 'ollama_cloud'].includes(platform)) {
     return type === 'apikey'
   }
   if (platform === 'grok') return type === 'apikey' || type === 'oauth'
@@ -90,6 +90,8 @@ function legacyDefaultCNBaseUrl(platform: string, mode: string, protocol: CnApiP
         return mode === 'zen' ? legacyOpenCode.zenAnthropic : legacyOpenCode.goAnthropic
       case 'ollama_cloud':
         return 'https://ollama.com'
+      case 'openrouter':
+        return 'https://openrouter.ai/api'
       default:
         return ''
     }
@@ -107,6 +109,8 @@ function legacyDefaultCNBaseUrl(platform: string, mode: string, protocol: CnApiP
       return mode === 'zen' ? legacyOpenCode.zenBase : legacyOpenCode.goBase
     case 'ollama_cloud':
       return 'https://ollama.com/v1'
+    case 'openrouter':
+      return 'https://openrouter.ai/api/v1'
     default:
       return ''
   }
@@ -231,6 +235,22 @@ describe('credentialsBuilder built-in Command Code provider', () => {
     expect(cnBalanceCellVisible(account({ account_mode: 'payg' }, 'oauth'))).toBe(false)
     expect(cnQuotaCellVisible({ platform: 'deepseek', type: 'apikey', credentials: { account_mode: 'payg' } })).toBe(false)
     expect(cnBalanceCellVisible({ platform: 'zhipu', type: 'apikey', credentials: { account_mode: 'payg' } })).toBe(false)
+  })
+})
+
+describe('credentialsBuilder built-in OpenRouter provider', () => {
+  it('exposes all three protocols and routes by model catalog', () => {
+    expect(isMultiProtocolApiKeyPlatform('openrouter')).toBe(true)
+    expect(providerRoutesByModel('openrouter')).toBe(true)
+    expect(providerAccountModes('openrouter')).toEqual(['payg'])
+    expect(defaultCNAdaptiveBaseUrls('openrouter', 'payg')).toEqual({
+      chat_completions: 'https://openrouter.ai/api/v1',
+      anthropic: 'https://openrouter.ai/api',
+      responses: 'https://openrouter.ai/api/v1'
+    })
+    expect(providerNativeProtocols('openrouter', 'payg')).toEqual(['chat_completions', 'anthropic', 'responses'])
+    expect(defaultProviderProtocolRules('openrouter', 'payg')).toEqual([])
+    expect(providerHasModelCatalog('openrouter')).toBe(true)
   })
 })
 

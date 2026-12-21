@@ -225,6 +225,25 @@ var providerProfiles = map[string]*ProviderProfile{
 			AccountModeOllamaCredits: ollamaCloudEndpoints,
 		},
 	},
+	PlatformOpenRouter: {
+		Platform:         PlatformOpenRouter,
+		DefaultMode:      AccountModePayG,
+		Routing:          ProviderRoutingByModel,
+		DefaultTestModel: DefaultOpenRouterTestModel,
+		ModelCatalog:     true,
+		// OpenRouter 提供 Chat Completions / Responses / Anthropic Messages 原生端点，
+		// 模型目录的 endpoints 决定每个模型支持哪些协议；默认 adaptive 让入站协议
+		// 在模型支持时原生直通，否则回落 Chat Completions。
+		Modes: map[string]ProviderEndpoints{
+			AccountModePayG: {
+				BaseURLs: map[string]string{
+					APIProtocolChatCompletions: DefaultOpenRouterBaseURL,
+					APIProtocolResponses:       DefaultOpenRouterBaseURL,
+					APIProtocolAnthropic:       DefaultOpenRouterAnthropicBaseURL,
+				},
+			},
+		},
+	},
 	PlatformCline: {
 		Platform:         PlatformCline,
 		DefaultMode:      AccountModePayG,

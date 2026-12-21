@@ -418,3 +418,19 @@ func TestCommandCodeGatewayFetchesModelCatalog(t *testing.T) {
 		require.Equal(t, fmt.Sprintf("t-%d", account.ID), getHeaderRaw(req.Header, "x-tenant"))
 	}
 }
+
+// OpenRouter /api/v1/models 使用 endpoints 数组（完整 API 路径），不是
+// Command Code 的 supported_endpoints；解析器应兼容两种形状。
+func TestParseModelProtocolCatalogOpenRouterEndpoints(t *testing.T) {
+	body := []byte(`{"data":[
+		{"id":"openai/gpt-5.2","endpoints":["/api/v1/chat/completions","/api/v1/completions","/api/v1/messages","/api/v1/responses"]},
+		{"id":"anthropic/claude-sonnet-4.5","endpoints":["/api/v1/messages"]},
+		{"id":"batch/only","endpoints":["/api/v1/batches"]}
+	]}`)
+	models, err := parseModelProtocolCatalog(body)
+	require.NoError(t, err)
+	require.Equal(t, map[string][]string{
+		"openai/gpt-5.2":              {APIProtocolChatCompletions, APIProtocolAnthropic, APIProtocolResponses},
+		"anthropic/claude-sonnet-4.5": {APIProtocolAnthropic},
+	}, models)
+}
