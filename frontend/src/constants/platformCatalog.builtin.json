@@ -280,6 +280,28 @@
       }
     },
     {
+      "id": "openrouter",
+      "display_name": "OpenRouter",
+      "gateway": "openai",
+      "cn_provider": false,
+      "litellm_provider": "openrouter",
+      "multi_protocol": {
+        "default_mode": "payg",
+        "routing": "by_model",
+        "model_catalog": true,
+        "modes": [
+          {
+            "mode": "payg",
+            "base_urls": {
+              "anthropic": "https://openrouter.ai/api",
+              "chat_completions": "https://openrouter.ai/api/v1",
+              "responses": "https://openrouter.ai/api/v1"
+            }
+          }
+        ]
+      }
+    },
+    {
       "id": "ollama_cloud",
       "display_name": "Ollama Cloud",
       "gateway": "openai",
@@ -323,6 +345,7 @@
     "typesafe",
     "command_code",
     "cline",
+    "openrouter",
     "ollama_cloud"
   ]
 }

@@ -16,15 +16,15 @@ const (
 // Anthropic API-key accounts. Missing or invalid values keep the historical
 // x-api-key behavior. CN providers using their native Anthropic endpoints
 // (api_protocol=anthropic) share the same override knob — Kimi/DeepSeek default
-// to x-api-key, Zhipu can opt into Authorization: Bearer. Ollama Cloud accounts
-// may read the knob too: it only matters for relay bases (the official
-// ollama.com base is forced to Bearer by host in setAnthropicAPIKeyAuthHeader
-// regardless of this value).
+// to x-api-key, Zhipu can opt into Authorization: Bearer. Ollama Cloud and
+// OpenRouter accounts may read the knob too: it only matters for relay bases
+// (their official bases are forced to Bearer by host in
+// setAnthropicAPIKeyAuthHeader regardless of this value).
 func (a *Account) GetAnthropicAPIKeyAuthScheme() string {
 	if a == nil || a.Type != AccountTypeAPIKey {
 		return AnthropicAPIKeyAuthSchemeXAPIKey
 	}
-	if a.Platform != PlatformAnthropic && !a.RoutesProtocolByInbound() {
+	if a.Platform != PlatformAnthropic && !a.RoutesProtocolByInbound() && !a.IsOpenRouter() {
 		return AnthropicAPIKeyAuthSchemeXAPIKey
 	}
 
@@ -52,7 +52,7 @@ func isOllamaCloudAnthropicAuthBaseURL(baseURL string) bool {
 // 其它上游保持历史 extra/default 行为。baseURL 为该请求实际选用的 Anthropic
 // 上游 base（GetBaseURL / GetAnthropicProtocolBaseURL 等），默认官方端点时传空。
 func setAnthropicAPIKeyAuthHeader(header http.Header, account *Account, token, baseURL string) {
-	if account.Type == AccountTypeAPIKey && isOllamaCloudAnthropicAuthBaseURL(baseURL) {
+	if account.Type == AccountTypeAPIKey && (isOllamaCloudAnthropicAuthBaseURL(baseURL) || isOpenRouterAnthropicAuthBaseURL(baseURL)) {
 		header.Set("Authorization", "Bearer "+token)
 		return
 	}
