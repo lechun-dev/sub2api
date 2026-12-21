@@ -569,6 +569,9 @@ func BuildConversationArchive(input ConversationArchiveCaptureInput) *Conversati
 		return nil
 	}
 	stream := strings.Contains(strings.ToLower(input.ContentType), "text/event-stream")
+	if conversationResponseHasToolCalls(protocol, stream, input.ResponseBytes) {
+		return nil // 工具调用响应是中间结果，不单独成行
+	}
 	responseText, respOK := ExtractConversationResponse(protocol, stream, input.ResponseBytes)
 	if !respOK {
 		responseText = ""
@@ -581,7 +584,7 @@ func BuildConversationArchive(input ConversationArchiveCaptureInput) *Conversati
 		return nil
 	}
 	sessionKey := conversationArchiveSessionKey(input.Headers, protocol, input.RequestBytes)
-	messages = currentTurnUserMessages(messages)
+	messages = NormalizeConversationArchiveMessages(messages)
 	if len(messages) == 0 {
 		return nil
 	}

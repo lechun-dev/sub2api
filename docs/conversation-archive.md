@@ -1,6 +1,6 @@
 # 会话存档
 
-把用户与 AI 的文本对话按请求轮次归档到 `conversation_archives` 表，供后续 SQL / BI 分析使用。本期只落表，不提供管理端查询页面。
+把用户与 AI 的文本对话按用户轮次归档到 `conversation_archives` 表，供后续 SQL / BI 分析使用。本期只落表，不提供管理端查询页面。
 
 ## 行为
 
@@ -14,14 +14,14 @@
 
 | 协议 | 端点 | 归档内容 |
 |---|---|---|
-| Anthropic Messages | `POST /v1/messages`、`/antigravity/v1/messages` | system + messages 文本 + 助手文本 |
-| OpenAI Chat Completions | `POST /v1/chat/completions` | messages 文本 + 助手文本 |
-| OpenAI Responses | `POST /v1/responses`、`/backend-api/codex/responses` | instructions + input 文本 + 助手文本 |
-| Gemini 原生 | `POST /v1beta/models/*:generateContent`、`:streamGenerateContent` | systemInstruction + contents 文本 + 助手文本 |
+| Anthropic Messages | `POST /v1/messages`、`/antigravity/v1/messages` | 当前用户文本 + 最终助手文本 |
+| OpenAI Chat Completions | `POST /v1/chat/completions` | 当前用户文本 + 最终助手文本 |
+| OpenAI Responses | `POST /v1/responses`、`/backend-api/codex/responses` | 当前用户文本 + 最终助手文本 |
+| Gemini 原生 | `POST /v1beta/models/*:generateContent`、`:streamGenerateContent` | 当前用户文本 + 最终助手文本 |
 
 **不归档**：`/v1/messages/count_tokens`、embeddings、images、audio、video、seedance 等非对话端点；Responses WebSocket（连接被 hijack，中间件拿不到帧，本期不覆盖）。
 
-**只保存最终可见答复**：只有助手返回了可见文本的请求才归档；纯 thinking / 工具调用轮次不写库。用户侧只保存当前这一轮的用户消息，历史消息由之前的请求记录负责。图片、附件、工具调用参数、tool_result、思考过程仍不保存。
+**只保存最终可见答复**：只有助手返回最终可见文本的轮次才归档。带 `tool_use` / `tool_calls` / `function_call` 的响应即使包含可见文字，也属于工具调用中间轮次，不写库。用户侧只保存当前用户文本，历史消息和 system / assistant / tool 历史不重复保存；`<system-reminder>`、`<environment_context>` 等 Agent 上下文会从用户文本中剥离。图片、附件、工具调用参数、tool_result、思考过程仍不保存。
 
 ## 排除本机 / 调试流量
 
@@ -202,7 +202,7 @@ WHERE user_id = <uid> AND created_at >= now() - interval '5 minutes';
 | `stream` | 客户端是否收到 SSE |
 | `status_code` | 只归档 2xx，便于过滤 |
 | `session_key` | 优先取 `session_id` / `x-session-id` / `conversation_id` 请求头，其次 Responses 的 `previous_response_id` / `conversation` |
-| `request_messages` | `[{role, content}]` JSONB，仅当前一轮用户文本，不含历史；新记录不截断 |
+| `request_messages` | `[{role, content}]` JSONB，仅当前用户文本（已剥离 Agent 上下文），不含历史；新记录不截断 |
 | `response_text` | 助手文本（SSE 已拼接） |
 | `input_tokens` / `output_tokens` / `cached_input_tokens` | 从本次响应解析的 token 用量；上游未返回时为 NULL（未知，不是 0） |
 | `request_bytes` / `response_bytes` | 实际捕获字节数，用于发现异常大请求 |
@@ -216,9 +216,24 @@ WHERE user_id = <uid> AND created_at >= now() - interval '5 minutes';
 - 网关中间件在 API Key 鉴权之后包装请求体（tee）与响应 Writer（tee），请求结束后解析并异步入队；不侵入 8+8 个流式/非流式转发函数。
 - 请求体上限 8 MiB：超过直接放弃该请求（避免保存不完整对话）。
 - 当前一轮用户消息与最终助手回复均完整保存，不设捕获上限、不做字符截断；请求体超过 8 MiB 整条放弃。
-- 纯 thinking / 工具调用轮次不写库。
+- 最终可见回复才写库；带工具调用的中间响应（即使有可见文字）不单独成行。
 - 独立有界队列（8192）+ 批量写入（100 条 / 500ms），溢出丢弃并计数；存档是可丢失的派生数据，不阻塞也不重试。
 - 进程关停时先排空队列再落盘。
+
+## 历史数据清理
+
+历史旧版本曾把完整 `request_messages`（含 system / assistant / tool 历史）以及未剥离的 Agent 上下文写入归档。需要清理时使用一次性命令；它只更新 `request_messages`，**不删除任何行、不修改 `response_text`，空回复旧行也保留**：
+
+```bash
+cd backend
+go run ./cmd/cleanup-conversation-archive                          # dry-run，只统计
+go run ./cmd/cleanup-conversation-archive --execute                # 实际更新
+go run ./cmd/cleanup-conversation-archive --execute --batch-size 1000
+```
+
+- 默认 dry-run；`--execute` 才改库；每批提交，支持中断后重跑（幂等）。
+- 每条记录只保留最后一条仍有内容的用户消息，并剥离 `<system-reminder>` / `<environment_context>` 上下文。
+- 命令使用服务端相同的配置加载数据库连接，需在能访问数据库的环境执行。
 
 ## 分析示例
 

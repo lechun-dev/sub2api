@@ -95,6 +95,34 @@ func TestConversationArchiveMiddlewareCapturesTextConversation(t *testing.T) {
 	require.False(t, records[0].Stream)
 }
 
+func TestConversationArchiveMiddlewareSkipsToolCallResponse(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	repo := &conversationArchiveTestRepo{}
+	svc := newConversationArchiveTestService(t, repo)
+
+	engine := gin.New()
+	engine.Use(ConversationArchive(svc))
+	engine.POST("/v1/messages", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{
+			"content": []gin.H{
+				{"type": "text", "text": "checking"},
+				{"type": "tool_use", "id": "tool_1", "name": "run", "input": gin.H{}},
+			},
+			"stop_reason": "tool_use",
+		})
+	})
+
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodPost, "/v1/messages",
+		strings.NewReader(`{"model":"claude-sonnet-4","messages":[{"role":"user","content":"hello"}]}`))
+	request.Header.Set("Content-Type", "application/json")
+	engine.ServeHTTP(recorder, request)
+
+	require.Equal(t, http.StatusOK, recorder.Code)
+	svc.Stop()
+	require.Empty(t, repo.snapshot())
+}
+
 func TestConversationArchiveMiddlewareSkipsNonTargetAndErrors(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	repo := &conversationArchiveTestRepo{}

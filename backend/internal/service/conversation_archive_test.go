@@ -410,3 +410,218 @@ func TestBuildConversationArchiveKeepsOnlyCurrentUserMessage(t *testing.T) {
 	require.Equal(t, []ConversationArchiveMessage{{Role: "user", Content: "current question"}}, record.Messages)
 	require.Equal(t, "final answer", record.ResponseText)
 }
+
+func TestConversationResponseToolCallDetection(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		protocol string
+		stream   bool
+		body     string
+		want     bool
+	}{
+		{
+			name:     "anthropic json tool use",
+			protocol: ConversationArchiveProtocolAnthropicMessages,
+			body:     `{"content":[{"type":"text","text":"checking"},{"type":"tool_use","id":"t","name":"run","input":{}}],"stop_reason":"tool_use"}`,
+			want:     true,
+		},
+		{
+			name:     "anthropic sse tool block",
+			protocol: ConversationArchiveProtocolAnthropicMessages,
+			stream:   true,
+			body:     "data: {\"type\":\"content_block_start\",\"content_block\":{\"type\":\"tool_use\",\"id\":\"t\",\"name\":\"run\"}}\n\n",
+			want:     true,
+		},
+		{
+			name:     "anthropic sse stop reason",
+			protocol: ConversationArchiveProtocolAnthropicMessages,
+			stream:   true,
+			body:     "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"}}\n\n",
+			want:     true,
+		},
+		{
+			name:     "anthropic final json",
+			protocol: ConversationArchiveProtocolAnthropicMessages,
+			body:     `{"content":[{"type":"text","text":"done"}],"stop_reason":"end_turn"}`,
+			want:     false,
+		},
+		{
+			name:     "anthropic final sse",
+			protocol: ConversationArchiveProtocolAnthropicMessages,
+			stream:   true,
+			body:     "data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"done\"}}\n\n",
+			want:     false,
+		},
+		{
+			name:     "chat json tool calls",
+			protocol: ConversationArchiveProtocolOpenAIChat,
+			body:     `{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"run","arguments":"{}"}}]}}]}`,
+			want:     true,
+		},
+		{
+			name:     "chat sse tool calls",
+			protocol: ConversationArchiveProtocolOpenAIChat,
+			stream:   true,
+			body:     "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"run\",\"arguments\":\"\"}}]}}]}\n\n",
+			want:     true,
+		},
+		{
+			name:     "chat final json",
+			protocol: ConversationArchiveProtocolOpenAIChat,
+			body:     `{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"done"}}]}`,
+			want:     false,
+		},
+		{
+			name:     "responses json function call",
+			protocol: ConversationArchiveProtocolOpenAIResponses,
+			body:     `{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"checking"}]},{"type":"function_call","call_id":"c1","name":"run","arguments":"{}"}]}`,
+			want:     true,
+		},
+		{
+			name:     "responses sse output item",
+			protocol: ConversationArchiveProtocolOpenAIResponses,
+			stream:   true,
+			body:     "data: {\"type\":\"response.output_item.added\",\"item\":{\"type\":\"function_call\",\"call_id\":\"c1\",\"name\":\"run\"}}\n\n",
+			want:     true,
+		},
+		{
+			name:     "responses sse completed output",
+			protocol: ConversationArchiveProtocolOpenAIResponses,
+			stream:   true,
+			body:     "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"checking\"}]},{\"type\":\"function_call\",\"call_id\":\"c1\",\"name\":\"run\",\"arguments\":\"{}\"}]}}\n\n",
+			want:     true,
+		},
+		{
+			name:     "responses final json",
+			protocol: ConversationArchiveProtocolOpenAIResponses,
+			body:     `{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"done"}]}]}`,
+			want:     false,
+		},
+		{
+			name:     "gemini json function call",
+			protocol: ConversationArchiveProtocolGemini,
+			body:     `{"candidates":[{"content":{"parts":[{"text":"checking"},{"functionCall":{"name":"run","args":{}}}]}}]}`,
+			want:     true,
+		},
+		{
+			name:     "gemini sse function call",
+			protocol: ConversationArchiveProtocolGemini,
+			stream:   true,
+			body:     "data: {\"candidates\":[{\"content\":{\"parts\":[{\"functionCall\":{\"name\":\"run\",\"args\":{}}}]}}]}\n\n",
+			want:     true,
+		},
+		{
+			name:     "gemini final json",
+			protocol: ConversationArchiveProtocolGemini,
+			body:     `{"candidates":[{"content":{"parts":[{"text":"done"}]}}]}`,
+			want:     false,
+		},
+		{
+			name:     "assistant prose mentioning tool names",
+			protocol: ConversationArchiveProtocolAnthropicMessages,
+			body:     `{"content":[{"type":"text","text":"call function_call or tool_use if needed"}],"stop_reason":"end_turn"}`,
+			want:     false,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.Equal(t, tt.want, conversationResponseHasToolCalls(tt.protocol, tt.stream, []byte(tt.body)))
+		})
+	}
+}
+
+func TestBuildConversationArchiveSkipsToolCallResponses(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		protocol     string
+		request      string
+		response     string
+		stream       bool
+		responseType string
+	}{
+		{
+			name:     "anthropic tool use",
+			protocol: ConversationArchiveProtocolAnthropicMessages,
+			request:  `{"model":"claude","messages":[{"role":"user","content":"question"}]}`,
+			response: `{"content":[{"type":"text","text":"checking"},{"type":"tool_use","id":"t","name":"run","input":{}}],"stop_reason":"tool_use"}`,
+		},
+		{
+			name:     "chat tool calls",
+			protocol: ConversationArchiveProtocolOpenAIChat,
+			request:  `{"model":"gpt","messages":[{"role":"user","content":"question"}]}`,
+			response: `{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":"checking","tool_calls":[{"id":"call_1","type":"function","function":{"name":"run","arguments":"{}"}}]}}]}`,
+		},
+		{
+			name:     "responses function call",
+			protocol: ConversationArchiveProtocolOpenAIResponses,
+			request:  `{"model":"gpt","input":[{"role":"user","content":[{"type":"input_text","text":"question"}]}]}`,
+			response: `{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"checking"}]},{"type":"function_call","call_id":"c1","name":"run","arguments":"{}"}]}`,
+		},
+		{
+			name:     "responses streamed function call",
+			protocol: ConversationArchiveProtocolOpenAIResponses,
+			request:  `{"model":"gpt","input":[{"role":"user","content":[{"type":"input_text","text":"question"}]}]}`,
+			response: "data: {\"type\":\"response.output_item.added\",\"item\":{\"type\":\"function_call\",\"call_id\":\"c1\",\"name\":\"run\"}}\n\n",
+			stream:   true,
+		},
+		{
+			name:         "gemini function call",
+			protocol:     ConversationArchiveProtocolGemini,
+			request:      `{"contents":[{"role":"user","parts":[{"text":"question"}]}]}`,
+			response:     `{"candidates":[{"content":{"parts":[{"text":"checking"},{"functionCall":{"name":"run","args":{}}}]}}]}`,
+			responseType: "application/json",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			contentType := tt.responseType
+			if contentType == "" {
+				contentType = "application/json"
+			}
+			if tt.stream {
+				contentType = "text/event-stream"
+			}
+			record := BuildConversationArchive(ConversationArchiveCaptureInput{
+				Protocol:      tt.protocol,
+				PathModel:     "gemini-2.5-pro",
+				ContentType:   contentType,
+				RequestBytes:  []byte(tt.request),
+				ResponseBytes: []byte(tt.response),
+			})
+			require.Nil(t, record)
+		})
+	}
+}
+
+func TestBuildConversationArchiveStripsAgentContext(t *testing.T) {
+	t.Parallel()
+
+	record := BuildConversationArchive(ConversationArchiveCaptureInput{
+		Protocol:      ConversationArchiveProtocolAnthropicMessages,
+		RequestBytes:  []byte(`{"model":"claude","messages":[{"role":"user","content":"real question\n<system-reminder>internal reminder</system-reminder>\n<environment_context><cwd>/tmp</cwd></environment_context>"}]}`),
+		ResponseBytes: []byte(`{"content":[{"type":"text","text":"final answer"}]}`),
+	})
+	require.NotNil(t, record)
+	require.Equal(t, []ConversationArchiveMessage{{Role: "user", Content: "real question"}}, record.Messages)
+	require.Equal(t, "final answer", record.ResponseText)
+}
+
+func TestBuildConversationArchiveFallsBackFromContextOnlyUserMessage(t *testing.T) {
+	t.Parallel()
+
+	record := BuildConversationArchive(ConversationArchiveCaptureInput{
+		Protocol: ConversationArchiveProtocolAnthropicMessages,
+		RequestBytes: []byte(`{"model":"claude","messages":[` +
+			`{"role":"user","content":"actual question"},` +
+			`{"role":"assistant","content":"previous answer"},` +
+			`{"role":"user","content":"<system-reminder>Time sampled while preparing turn 1, step 2</system-reminder>"}]}`),
+		ResponseBytes: []byte(`{"content":[{"type":"text","text":"final answer"}]}`),
+	})
+	require.NotNil(t, record)
+	require.Equal(t, []ConversationArchiveMessage{{Role: "user", Content: "actual question"}}, record.Messages)
+	require.Equal(t, "final answer", record.ResponseText)
+}
