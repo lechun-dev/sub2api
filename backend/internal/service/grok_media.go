@@ -45,15 +45,15 @@ func (e *GrokMediaInputValidationError) Error() string {
 }
 
 func (e GrokMediaEndpoint) RequiresRequestBody() bool {
-	return !e.IsVideoLookupRequest()
+	return !e.IsVideoLookupRequest() && e != OpenRouterVideoEndpointModels
 }
 
 func (e GrokMediaEndpoint) IsVideoLookupRequest() bool {
-	return e == GrokMediaEndpointVideoStatus || e == GrokMediaEndpointVideoContent || e == SeedanceEndpointStatus || e == SeedanceEndpointDelete
+	return e == GrokMediaEndpointVideoStatus || e == GrokMediaEndpointVideoContent || e == SeedanceEndpointStatus || e == SeedanceEndpointDelete || e == OpenRouterVideoEndpointStatus || e == OpenRouterVideoEndpointContent
 }
 
 func (e GrokMediaEndpoint) IsGenerationRequest() bool {
-	if e == SeedanceEndpointCreate {
+	if e == SeedanceEndpointCreate || e == OpenRouterVideoEndpointCreate {
 		return true
 	}
 	switch e {
@@ -119,7 +119,7 @@ func (r GrokMediaRequestInfo) ModerationBody() []byte {
 }
 
 func (e GrokMediaEndpoint) httpMethod() string {
-	if e.IsVideoLookupRequest() {
+	if e.IsVideoLookupRequest() || e == OpenRouterVideoEndpointModels {
 		return http.MethodGet
 	}
 	return http.MethodPost
