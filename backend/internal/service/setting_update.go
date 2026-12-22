@@ -184,6 +184,7 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 		return nil, fmt.Errorf("marshal conversation archive excluded harness user ids: %w", err)
 	}
 	updates[SettingKeyConversationArchiveExcludedHarnessUserIDs] = string(conversationArchiveExcludedHarnessUserIDsJSON)
+	updates[SettingKeyDSHRequestCompactionThresholdMB] = strconv.Itoa(settings.DSHRequestCompactionThresholdMB)
 	settings.LoginAgreementMode = normalizeLoginAgreementMode(settings.LoginAgreementMode)
 	settings.LoginAgreementUpdatedAt = strings.TrimSpace(settings.LoginAgreementUpdatedAt)
 	if settings.LoginAgreementUpdatedAt == "" {

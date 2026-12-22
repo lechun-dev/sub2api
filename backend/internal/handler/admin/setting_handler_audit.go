@@ -62,6 +62,9 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	if before.PasskeyEnabled != after.PasskeyEnabled {
 		changed = append(changed, "passkey_enabled")
 	}
+	if before.DSHRequestCompactionThresholdMB != after.DSHRequestCompactionThresholdMB {
+		changed = append(changed, "dsh_request_compaction_threshold_mb")
+	}
 	if before.SessionBindingEnabled != after.SessionBindingEnabled {
 		changed = append(changed, "session_binding_enabled")
 	}

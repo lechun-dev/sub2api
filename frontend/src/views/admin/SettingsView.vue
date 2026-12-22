@@ -5263,6 +5263,30 @@
               </p>
             </div>
             <div class="space-y-5 p-6">
+              <div class="border-b border-gray-100 pb-5 dark:border-dark-700">
+                <label
+                  for="dsh-request-compaction-threshold"
+                  class="text-sm font-medium text-gray-700 dark:text-gray-300"
+                >
+                  {{ t("admin.settings.gatewayForwarding.dshRequestCompactionThreshold") }}
+                </label>
+                <select
+                  id="dsh-request-compaction-threshold"
+                  v-model.number="form.dsh_request_compaction_threshold_mb"
+                  class="input mt-2 w-full max-w-xs"
+                  data-testid="dsh-request-compaction-threshold"
+                >
+                  <option :value="0">
+                    {{ t("admin.settings.gatewayForwarding.dshRequestCompactionUnlimited") }}
+                  </option>
+                  <option :value="5">5 MB</option>
+                  <option :value="8">8 MB</option>
+                  <option :value="10">10 MB</option>
+                </select>
+                <p class="mt-1.5 text-xs text-gray-500 dark:text-gray-400">
+                  {{ t("admin.settings.gatewayForwarding.dshRequestCompactionThresholdHint") }}
+                </p>
+              </div>
               <div class="grid gap-5 border-b border-gray-100 pb-5 dark:border-dark-700 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
                 <div>
                   <label
@@ -9771,6 +9795,7 @@ const form = reactive<SettingsForm>({
   session_binding_enabled: false,
   step_up_enabled: false,
   audit_log_retention_days: 180,
+  dsh_request_compaction_threshold_mb: 0,
   login_agreement_enabled: false,
   login_agreement_mode: "modal",
   login_agreement_updated_at: "2026-03-31",
@@ -11477,6 +11502,11 @@ async function saveSettings() {
       audit_log_retention_days: Number.isFinite(form.audit_log_retention_days)
         ? form.audit_log_retention_days
         : 180,
+      dsh_request_compaction_threshold_mb: Number.isFinite(
+        form.dsh_request_compaction_threshold_mb,
+      )
+        ? form.dsh_request_compaction_threshold_mb
+        : 0,
       login_agreement_enabled: form.login_agreement_enabled,
       login_agreement_mode: form.login_agreement_mode,
       login_agreement_updated_at: form.login_agreement_updated_at,

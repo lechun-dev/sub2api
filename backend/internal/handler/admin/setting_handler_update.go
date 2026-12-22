@@ -37,11 +37,13 @@ type UpdateSettingsRequest struct {
 	StepUpEnabled                       *bool    `json:"step_up_enabled"`          // 敏感操作 step-up 2FA（省略=保持现值）
 	AuditLogRetentionDays               int      `json:"audit_log_retention_days"` // 审计日志保留天数
 	// 会话存档排除的本机客户端标识（DSH 的 x-deepseek-harness-user-id，省略=保持现值）
-	ConversationArchiveExcludedHarnessUserIDs *[]string                    `json:"conversation_archive_excluded_harness_user_ids"`
-	LoginAgreementEnabled                     bool                         `json:"login_agreement_enabled"`
-	LoginAgreementMode                        string                       `json:"login_agreement_mode"`
-	LoginAgreementUpdatedAt                   string                       `json:"login_agreement_updated_at"`
-	LoginAgreementDocuments                   []dto.LoginAgreementDocument `json:"login_agreement_documents"`
+	ConversationArchiveExcludedHarnessUserIDs *[]string `json:"conversation_archive_excluded_harness_user_ids"`
+	// DSH 请求体触发自动压缩的阈值（MiB，0=不限，省略=保持现值）
+	DSHRequestCompactionThresholdMB *int                         `json:"dsh_request_compaction_threshold_mb"`
+	LoginAgreementEnabled           bool                         `json:"login_agreement_enabled"`
+	LoginAgreementMode              string                       `json:"login_agreement_mode"`
+	LoginAgreementUpdatedAt         string                       `json:"login_agreement_updated_at"`
+	LoginAgreementDocuments         []dto.LoginAgreementDocument `json:"login_agreement_documents"`
 
 	// 邮件服务设置
 	SMTPHost     string `json:"smtp_host"`
@@ -531,6 +533,14 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 	conversationArchiveExcludedHarnessUserIDs := previousSettings.ConversationArchiveExcludedHarnessUserIDs
 	if req.ConversationArchiveExcludedHarnessUserIDs != nil {
 		conversationArchiveExcludedHarnessUserIDs = service.NormalizeConversationArchiveExcludedHarnessUserIDs(*req.ConversationArchiveExcludedHarnessUserIDs)
+	}
+	dshRequestCompactionThresholdMB := previousSettings.DSHRequestCompactionThresholdMB
+	if req.DSHRequestCompactionThresholdMB != nil {
+		if err := service.ValidateDSHRequestCompactionThresholdMB(*req.DSHRequestCompactionThresholdMB); err != nil {
+			response.BadRequest(c, err.Error())
+			return
+		}
+		dshRequestCompactionThresholdMB = *req.DSHRequestCompactionThresholdMB
 	}
 	passkeyEnabled := previousSettings.PasskeyEnabled
 	if req.PasskeyEnabled != nil {
@@ -1547,6 +1557,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		StepUpEnabled:                             stepUpEnabled,
 		AuditLogRetentionDays:                     req.AuditLogRetentionDays,
 		ConversationArchiveExcludedHarnessUserIDs: conversationArchiveExcludedHarnessUserIDs,
+		DSHRequestCompactionThresholdMB:           dshRequestCompactionThresholdMB,
 		LoginAgreementEnabled:                     req.LoginAgreementEnabled,
 		LoginAgreementMode:                        loginAgreementMode,
 		LoginAgreementUpdatedAt:                   loginAgreementUpdatedAt,
@@ -2217,6 +2228,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		StepUpEnabled:                                          updatedSettings.StepUpEnabled,
 		AuditLogRetentionDays:                                  updatedSettings.AuditLogRetentionDays,
 		ConversationArchiveExcludedHarnessUserIDs:              updatedSettings.ConversationArchiveExcludedHarnessUserIDs,
+		DSHRequestCompactionThresholdMB:                        updatedSettings.DSHRequestCompactionThresholdMB,
 		LoginAgreementEnabled:                                  updatedSettings.LoginAgreementEnabled,
 		LoginAgreementMode:                                     updatedSettings.LoginAgreementMode,
 		LoginAgreementUpdatedAt:                                updatedSettings.LoginAgreementUpdatedAt,

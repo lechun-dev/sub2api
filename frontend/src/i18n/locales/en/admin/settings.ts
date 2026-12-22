@@ -533,6 +533,9 @@ export default {
       gatewayForwarding: {
         title: 'Request Forwarding',
         description: 'Control how requests are forwarded to upstream OAuth accounts',
+        dshRequestCompactionThreshold: 'DSH large request compaction threshold',
+        dshRequestCompactionUnlimited: 'Unlimited',
+        dshRequestCompactionThresholdHint: 'Applies only to DeepSeek + DSH requests on /v1/messages and /v1/chat/completions. Above the threshold, the gateway returns a context-overflow error so DSH compacts the conversation and retries. Requests carrying the compaction marker are exempt. Default: unlimited.',
         grokDefaultTextModel: 'Default Grok text model',
         grokDefaultTextModelHint: 'Used for empty model values and, only when the switch is enabled, requests from other client model namespaces. Custom Grok model IDs are accepted.',
         grokCrossClientMap: 'Map other clients to Grok',
