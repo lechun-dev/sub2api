@@ -7,14 +7,14 @@
     </div>
     <div v-else class="space-y-5 text-sm text-gray-700 dark:text-gray-200">
       <div class="flex gap-6 border-b border-gray-200 dark:border-dark-600">
-        <button v-for="tab in ['settings', 'report']" :key="tab" type="button"
+        <button v-for="tab in ['settings', 'report', 'coverage']" :key="tab" type="button"
           class="border-b-2 pb-2 font-medium" :aria-pressed="active === tab"
           :class="active === tab ? 'border-primary-500 text-primary-600 dark:text-primary-400' : 'border-transparent text-gray-500'"
           @click="active = tab">{{ label(tab) }}</button>
       </div>
       <fieldset v-show="active === 'settings'" class="space-y-5" :disabled="saving">
         <div class="space-y-3">
-          <div class="grid grid-cols-3 gap-2">
+          <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <label v-for="mode in modes" :key="mode" class="flex cursor-pointer items-center justify-center gap-2 rounded-xl border px-2 py-3 font-medium"
               :class="config.mode === mode ? 'border-primary-500 bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' : 'border-gray-200 dark:border-dark-600'">
               <input v-model="config.mode" type="radio" name="dsh-mode" :value="mode" class="accent-primary-600" />
@@ -33,7 +33,7 @@
                   <option v-for="n in [5,6,7,8,10]" :key="n" :value="n">{{ n }} MiB</option>
                 </select>
               </label>
-              <template v-if="config.mode === 'enhanced'">
+              <template v-if="config.mode !== 'overflow'">
                 <label>{{ label('ratio') }}
                   <select v-model.number="config.retain_percent" class="input mt-1.5 w-full">
                     <option v-for="n in [10,16,20,25]" :key="n" :value="n">{{ n }}%</option>
@@ -46,7 +46,7 @@
                 </label>
               </template>
             </div>
-            <p v-if="config.mode === 'enhanced'" class="mt-2 text-xs text-gray-500 dark:text-gray-400">{{ label('budget') }}</p>
+            <p v-if="config.mode !== 'overflow'" class="mt-2 text-xs text-gray-500 dark:text-gray-400">{{ label('budget') }}</p>
           </div>
           <fieldset class="space-y-3 border-t border-gray-200 pt-4 dark:border-dark-600">
             <div class="flex flex-wrap items-center gap-4">
@@ -65,23 +65,29 @@
             <div class="font-medium">{{ label('track') }}</div>
             <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ label('privacy') }}</p>
           </div>
-          <Toggle v-model="config.statistics" :aria-label="label('track')" />
+          <span v-if="config.mode === 'shadow'" class="text-primary-600">{{ label('required') }}</span>
+          <Toggle v-else v-model="config.statistics" :aria-label="label('track')" />
         </div>
       </fieldset>
-      <section v-if="active === 'report'" class="space-y-4">
+      <section v-if="active !== 'settings'" class="space-y-4">
         <div class="flex items-center justify-between gap-3">
           <span class="text-gray-500">{{ stats === null ? label('unavailable') : stats.since ?
             t('admin.groups.dsh.since', { date: new Date(stats.since).toLocaleString() }) : label('empty') }}</span>
           <button type="button" class="btn btn-secondary btn-sm" :disabled="refreshing" @click="refresh">{{ t('common.refresh') }}</button>
         </div>
         <template v-if="stats?.since">
+          <div v-if="active === 'coverage'" class="flex items-center gap-2">
+            <button v-for="scope in ['shadow', 'enhanced']" :key="scope" type="button"
+              class="btn btn-sm" :class="scope === coverageMode ? 'btn-primary' : 'btn-secondary'"
+              :aria-pressed="scope === coverageMode" @click="coverageMode = scope">{{ label(scope) }}</button>
+          </div>
           <dl class="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            <div v-for="key in metrics" :key="key" class="rounded-xl border border-gray-200 p-3 dark:border-dark-600">
+            <div v-for="key in active === 'coverage' ? coverageMetrics : metrics" :key="key" class="rounded-xl border border-gray-200 p-3 dark:border-dark-600">
               <dt class="text-xs text-gray-500 dark:text-gray-400">{{ label(key) }}</dt>
               <dd class="mt-1 text-lg font-semibold tabular-nums">{{ metric(key) }}</dd>
             </div>
           </dl>
-          <p class="text-xs leading-5 text-gray-500 dark:text-gray-400">{{ label('accounting') }}</p>
+          <p class="text-xs leading-5 text-gray-500 dark:text-gray-400">{{ label(active === 'coverage' ? 'coverageHint' : 'accounting') }}</p>
         </template>
       </section>
     </div>
@@ -111,7 +117,7 @@ const { t } = useI18n()
 const app = useAppStore()
 const label = (key: string) => t('admin.groups.dsh.' + key)
 const title = computed(() => label('title') + ' · ' + props.group.name)
-const modes = ['off', 'overflow', 'enhanced'] as const
+const modes = ['off', 'shadow', 'overflow', 'enhanced'] as const
 const active = ref('settings')
 const config = ref<DSHConfig>()
 const stats = ref<DSHSettings['stats']>(null)
@@ -120,12 +126,24 @@ const refreshing = ref(false)
 const loadError = ref(false)
 const missingUser = computed(() => config.value && config.value.mode !== 'off' &&
   !config.value.all_users && !config.value.user_ids.length)
-const metrics = ['triggered','confirmed','rate','before_bytes','summary_bytes','retry_bytes','net',
-  'retained_bytes','summary_tokens','summaries','failed_attempts','skipped_unsafe','skipped_mismatch']
+const coverageMode = ref('shadow')
+const metrics = ['triggered', 'confirmed', 'rate', 'confirmed_enhanced', 'fallback', 'confirmed_fallback',
+  'before_bytes', 'summary_bytes', 'retry_bytes', 'net', 'retained_bytes', 'actual_share',
+  'summary_tokens', 'summaries', 'failed_attempts', 'skipped_unsafe', 'skipped_mismatch']
+const coverageMetrics = computed(() => ['large', 'eligible', 'eligible_rate', 'large_bytes', 'estimated_bytes', 'estimated_share',
+  'rc2', 'rc3', 'rc4', 'v021rc5', 'v021', 'other', 'tools', 'thinking', 'chat', 'messages_other',
+  'skip_protocol', 'skip_version', 'skip_model', 'skip_session', 'skip_active_tool', 'skip_last',
+  'skip_short', 'skip_unsafe', 'skip_budget', 'skip_invalid', 'skip_cooldown', 'skip_started', 'skip_redis'
+].filter(key => !key.startsWith('skip_') || Number(stats.value?.[coverageMode.value + '_' + key]) > 0))
 
 function metric(key: string) {
-  const value = (name: string) => Number(stats.value?.[name] || 0)
-  if (key === 'rate') return value('triggered') ? (100 * value('confirmed') / value('triggered')).toFixed(1) + '%' : '—'
+  const prefix = active.value === 'coverage' ? coverageMode.value + '_' : ''
+  const value = (name: string) => Number(stats.value?.[prefix + name] || 0)
+  const percent = (num: string, base: string) => value(base) ? (100 * value(num) / value(base)).toFixed(1) + '%' : '—'
+  if (key === 'eligible_rate') return percent('eligible', 'large')
+  if (key === 'estimated_share') return percent('estimated_bytes', 'history_bytes')
+  if (key === 'actual_share') return percent('enhanced_retained_bytes', 'retained_history_bytes')
+  if (key === 'rate') return percent('confirmed', 'triggered')
   const n = key === 'net' ? value('before_bytes') - value('summary_bytes') - value('retry_bytes') : value(key)
   return key === 'net' || key.endsWith('_bytes') ? (n / 1048576).toFixed(2) + ' MiB' : n.toLocaleString()
 }
@@ -135,6 +153,7 @@ async function load() {
   try {
     const result = await adminAPI.groups.getDSHConfig(props.group.id)
     config.value = result.config
+    coverageMode.value = result.config.mode === 'enhanced' ? 'enhanced' : 'shadow'
     stats.value = result.stats
   } catch {
     loadError.value = true
@@ -161,7 +180,9 @@ async function save() {
   saving.value = true
   try {
     await adminAPI.groups.saveDSHConfig(props.group.id, {
-      ...config.value, user_ids: config.value.all_users ? [] : config.value.user_ids
+      ...config.value,
+      statistics: config.value.mode === 'shadow' || config.value.statistics,
+      user_ids: config.value.all_users ? [] : config.value.user_ids
     })
     app.showSuccess(label('saved'))
     emit('close')

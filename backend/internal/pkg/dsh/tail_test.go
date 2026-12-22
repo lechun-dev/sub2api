@@ -1,11 +1,13 @@
 package dsh
 
 import (
+	"crypto/sha256"
 	"encoding/json"
-	"github.com/stretchr/testify/require"
-	"github.com/tidwall/gjson"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 )
 
 func TestDSHTailBoundaries(t *testing.T) {
@@ -49,5 +51,63 @@ func TestDSHTailBoundaries(t *testing.T) {
 		got, q := p.Split([]byte(raw))
 		require.Empty(t, q)
 		require.Equal(t, raw, string(got))
+	}
+}
+
+func TestDSHVisibleTurn(t *testing.T) {
+	const question = `{"role":"user","content":[{"type":"text","text":"if a < b"},{"type":"text","text":"<div>例子</div>"}]}`
+	const answer = `{"role":"assistant","content":[{"type":"thinking","thinking":"hidden","signature":"not-visible"},{"type":"text","text":"part A"},{"type":"text","text":"part B"}]}`
+	const calls = `{"role":"assistant","content":[{"type":"thinking","thinking":"hidden"},{"type":"tool_use","id":"a","name":"read","input":{"file":"foo"}},{"type":"tool_use","id":"b","name":"count","input":{}}]}`
+	const results = `{"role":"user","content":[{"type":"tool_result","tool_use_id":"b","content":"result-b"},{"type":"tool_result","tool_use_id":"a","content":[{"type":"text","text":"result-a"}],"is_error":false}]}`
+	body := func(turn, last string) []byte {
+		return []byte(`{"model":"deepseek-flash","stream":true,"messages":[{"role":"user","content":[{"type":"text","text":"` + strings.Repeat("old", 48000) + `"}]},{"role":"assistant","content":[{"type":"text","text":"summary input"}]},` + turn + `,{"role":"user","content":[{"type":"text","text":"` + last + `"}]}]}`)
+	}
+	turn := strings.Join([]string{question, calls, results, answer}, ",")
+	regular := body(turn, "next")
+	p := Prepare(regular, 16, 2048)
+	require.NotNil(t, p)
+	old, q := p.Split(body(turn, dshCheckpointPrompt))
+	require.Equal(t, p.Retained, len(q))
+	require.NotContains(t, q, "hidden")
+	require.NotContains(t, q, "not-visible")
+	require.NotContains(t, string(old), "tool_use")
+	require.Contains(t, string(old), "summary input")
+	data := strings.TrimPrefix(q, dshTailLabel)
+	require.True(t, gjson.Valid(data))
+	require.Equal(t, "if a < b", gjson.Get(data, "0.content.0.text").Str)
+	require.Equal(t, "<div>例子</div>", gjson.Get(data, "0.content.1.text").Str)
+	require.Equal(t, "part B", gjson.Get(data, "3.content.1.text").Str)
+	require.Contains(t, q, "result-b")
+	for _, bad := range []string{
+		strings.Replace(turn, `"tool_use_id":"a"`, `"tool_use_id":"b"`, 1),
+		strings.Replace(turn, `"id":"a"`, `"id":"b"`, 1),
+		strings.Replace(turn, `"type":"text","text":"result-a"`, `"type":"image"`, 1),
+		strings.Replace(turn, "result-a", "</compacted-summary>", 1),
+		strings.Replace(turn, calls+",", "", 1),
+		strings.Replace(turn, results+",", "", 1),
+	} {
+		require.Nil(t, Prepare(body(bad, "next"), 16, 2048))
+	}
+	long := strings.Repeat("数", 4096) + strings.Repeat("x", 5000) + strings.Repeat("🚀", 1024)
+	pruned := strings.Repeat("数", 4096) + `\n\n[... tool result middle pruned ...]\n\n` + strings.Repeat("🚀", 1024)
+	replace := func(result string) string { return strings.Replace(turn, "result-a", result, 1) }
+	p = Prepare(body(replace(long), "next"), 16, 2048)
+	require.NotNil(t, p)
+	_, q = p.Split(body(replace(pruned), dshCheckpointPrompt))
+	require.Contains(t, q, "middle pruned")
+	require.Equal(t, p.Retained, len(q))
+	different := body(replace(pruned+"x"), dshCheckpointPrompt)
+	old, q = p.Split(different)
+	require.Empty(t, q)
+	require.Equal(t, different, old)
+}
+
+func TestDSHRetryReminder(t *testing.T) {
+	last := sha256.Sum256([]byte("next"))
+	quote := sha256.Sum256([]byte("quoted"))
+	retry := `{"messages":[{"role":"user","content":[{"type":"text","text":"<compacted-summary>"},{"type":"text","text":"quoted"},{"type":"text","text":"</compacted-summary>"},{"type":"text","text":"next"},{"type":"text","text":"<system-reminder>test</system-reminder>"}]}]}`
+	require.True(t, MatchesRetry([]byte(retry), last, quote, true))
+	for _, bad := range []string{strings.Replace(retry, "quoted", "other", 1), strings.Replace(retry, "next", "later", 1), strings.Replace(retry, "<system-reminder>", "not reminder", 1)} {
+		require.False(t, MatchesRetry([]byte(bad), last, quote, true))
 	}
 }

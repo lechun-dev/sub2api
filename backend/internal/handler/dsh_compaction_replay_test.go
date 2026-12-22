@@ -23,8 +23,7 @@ import (
 	"github.com/tidwall/gjson"
 )
 
-// 2026-12-22 coder(lq): 仅回放本地的成功文本 SSE，不改模型的 usage，不模拟工具执行。
-// 未完整结束、截断或多块流不能视为此原型已支持的输入。
+// 2026-12-22 coder(lq): 使用不可用的虚拟工具，验证客户端的真实配对与恢复，不执行外部命令。
 func dshReplayText(w http.ResponseWriter, text, excerpt string) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	stream := dsh.Stream{Excerpt: excerpt}
@@ -36,18 +35,33 @@ func dshReplayText(w http.ResponseWriter, text, excerpt string) {
 		}
 	}
 	event("message_start", gin.H{"message": gin.H{"id": "msg_test", "role": "assistant", "type": "message", "model": "deepseek-flash", "content": []any{}, "usage": gin.H{"input_tokens": 30, "output_tokens": 0}}})
-	event("content_block_start", gin.H{"index": 0, "content_block": gin.H{"type": "text", "text": ""}})
+	if text == "offline-tool" {
+		event("content_block_start", gin.H{"index": 0, "content_block": gin.H{"type": "tool_use", "id": "offline-tool-1", "name": "offline_probe_unknown", "input": gin.H{}}})
+		event("content_block_delta", gin.H{"index": 0, "delta": gin.H{"type": "input_json_delta", "partial_json": "{}"}})
+		event("content_block_stop", gin.H{"index": 0})
+		event("message_delta", gin.H{"delta": gin.H{"stop_reason": "tool_use"}, "usage": gin.H{"output_tokens": 5}})
+		event("message_stop", gin.H{})
+		return
+	}
+	idx := 0
+	if strings.HasPrefix(text, "REPLY-保留-") {
+		event("content_block_start", gin.H{"index": 0, "content_block": gin.H{"type": "thinking", "thinking": ""}})
+		event("content_block_delta", gin.H{"index": 0, "delta": gin.H{"type": "thinking_delta", "thinking": "private-thinking-marker"}})
+		event("content_block_stop", gin.H{"index": 0})
+		idx = 1
+	}
+	event("content_block_start", gin.H{"index": idx, "content_block": gin.H{"type": "text", "text": ""}})
 	delta := func(s string) {
-		event("content_block_delta", gin.H{"index": 0, "delta": gin.H{"type": "text_delta", "text": s}})
+		event("content_block_delta", gin.H{"index": idx, "delta": gin.H{"type": "text_delta", "text": s}})
 	}
 	delta(text)
 
-	event("content_block_stop", gin.H{"index": 0})
+	event("content_block_stop", gin.H{"index": idx})
 	event("message_delta", gin.H{"delta": gin.H{"stop_reason": "end_turn"}, "usage": gin.H{"output_tokens": 5}})
 	event("message_stop", gin.H{})
 }
 
-// 2026-12-22 coder(lq): DSH_POC_CLI 指向本地 0.3.0-rc.4 的 lib/bin.js；用 Node 24
+// 2026-12-22 coder(lq): DSH_POC_CLI 指向本地 lib/bin.js，DSH_POC_VERSION 指定期望版本；用兼容的 Node 运行时
 // 和独立 HOME 启动真实 headless。默认不启动外部进程，不读取员工会话或调用模型。
 func TestDSHTailReplay(t *testing.T) {
 	cli := os.Getenv("DSH_POC_CLI")
@@ -55,13 +69,22 @@ func TestDSHTailReplay(t *testing.T) {
 		t.Skip("set DSH_POC_CLI to run the optional DSH headless replay")
 	}
 	require.True(t, filepath.IsAbs(cli))
+	version := os.Getenv("DSH_POC_VERSION")
+	if version == "" {
+		version = "0.3.0-rc.4"
+	}
+	_, supported := dsh.ClientVersion("deepseek-harness/" + version + " dsh-profile/headless")
+	require.True(t, supported)
 	node, err := exec.LookPath("node")
 	require.NoError(t, err)
-	for _, mode := range []string{"unlimited", "overflow", "with_tail"} {
+	for _, mode := range []string{"unlimited", "overflow", "with_plain", "with_tail", "with_tools"} {
 		t.Run(mode, func(t *testing.T) {
-			enhance := mode == "with_tail"
+			enhance := strings.HasPrefix(mode, "with_")
 			threshold := 1
 			wantStages := []string{"normal", "normal", "rejected", "summary", "retry", "resumed"}
+			if mode == "with_tools" {
+				wantStages = []string{"normal", "tool", "normal", "rejected", "summary", "retry", "resumed"}
+			}
 			if mode == "unlimited" {
 				threshold = 0
 				wantStages = []string{"normal", "normal", "normal", "normal"}
@@ -78,6 +101,9 @@ func TestDSHTailReplay(t *testing.T) {
 			var outgoing, afterThreshold int
 			recentQuestion := marker + strings.Repeat("abc ", 22500)
 			recentAnswer := reply + strings.Repeat("new ", 11000)
+			if mode == "with_plain" {
+				recentAnswer = "plain-" + recentAnswer
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 			defer cancel()
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -86,7 +112,8 @@ func TestDSHTailReplay(t *testing.T) {
 				body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 2<<20))
 				sid := r.Header.Get("x-deepseek-harness-session-id")
 				if err != nil || sid == "" || (session != "" && session != sid) || r.URL.Path != "/anthropic/v1/messages" ||
-					!strings.HasPrefix(r.UserAgent(), "deepseek-harness/0.3.0-rc.4 ") {
+					!strings.HasPrefix(r.UserAgent(), "deepseek-harness/"+version+" ") {
+					t.Errorf("unexpected profile: path=%s agent=%s missingSession=%v", r.URL.Path, r.UserAgent(), sid == "")
 					http.Error(w, "unexpected DSH request", 400)
 					return
 				}
@@ -99,10 +126,13 @@ func TestDSHTailReplay(t *testing.T) {
 					stage = "summary"
 					upstream, q := plan.Split(body)
 					if enhance != (q != "") || bytes.Contains(upstream, []byte(marker)) == enhance ||
-						!bytes.Contains(upstream, []byte("OLD-HISTORY")) || !bytes.Contains(upstream, []byte("CONTEXT CHECKPOINT COMPACTION")) {
+						!bytes.Contains(upstream, []byte("OLD-HISTORY")) || (!bytes.Contains(upstream, []byte("CONTEXT CHECKPOINT COMPACTION")) && !bytes.Contains(upstream, []byte("acting as a compaction engine"))) {
 						t.Error("wrong summary input or missing tail")
 					}
 					if enhance {
+						if strings.Contains(q, "private-thinking-marker") || (mode == "with_tools" && !strings.Contains(q, "offline-tool-1")) {
+							t.Error("unsafe excerpt or missing tool data")
+						}
 						quoteDigest = sha256.Sum256([]byte(q))
 						lastDigest = plan.Last
 					}
@@ -118,7 +148,7 @@ func TestDSHTailReplay(t *testing.T) {
 					if enhance {
 						plan = dsh.Prepare(body, 16, 256)
 						if plan == nil {
-							t.Error("no eligible complete text turn")
+							t.Errorf("no eligible complete text turn: %s", gjson.GetBytes(body, "messages.#.content.#.type").Raw)
 							http.Error(w, "ineligible", 400)
 							return
 						}
@@ -147,10 +177,13 @@ func TestDSHTailReplay(t *testing.T) {
 						t.Errorf("%s: lost, duplicated or stale checkpoint content", stage)
 					}
 					t.Logf("%s body=%d", stage, len(body))
-				} else if len(stages) == 1 && strings.Contains(messages, marker) {
+				} else if mode == "with_tools" && len(stages) == 1 {
+					answer = "offline-tool"
+					stage = "tool"
+				} else if (len(stages) == 1 || mode == "with_tools" && len(stages) == 2) && strings.Contains(messages, marker) {
 					answer = recentAnswer
 				}
-				if len(stages) >= 2 {
+				if stage == "retry" || stage == "resumed" || mode == "unlimited" && len(stages) >= 2 {
 					afterThreshold += len(body)
 				}
 				stages = append(stages, stage)
