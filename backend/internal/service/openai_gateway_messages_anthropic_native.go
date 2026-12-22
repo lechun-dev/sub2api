@@ -23,6 +23,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/dsh"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
@@ -39,7 +40,7 @@ func (s *OpenAIGatewayService) forwardAnthropicViaNativeAnthropicEndpoint(
 	account *Account,
 	body []byte,
 	defaultMappedModel string,
-) (*OpenAIForwardResult, error) {
+) (result *OpenAIForwardResult, forwardErr error) {
 	startTime := time.Now()
 	SetActualOpenAIUpstreamEndpoint(c, "/v1/messages")
 
@@ -49,6 +50,17 @@ func (s *OpenAIGatewayService) forwardAnthropicViaNativeAnthropicEndpoint(
 		return nil, fmt.Errorf("missing model in request")
 	}
 	clientStream := gjson.GetBytes(body, "stream").Bool()
+	var attempt *dshAttempt
+	if clientStream {
+		var err error
+		body, attempt, err = s.beginDSH(ctx, c, account, body)
+		if err != nil {
+			return nil, err
+		}
+		if attempt != nil {
+			defer func() { attempt.finish(result, forwardErr) }()
+		}
+	}
 
 	billingModel := resolveOpenAIForwardModel(account, originalModel, defaultMappedModel)
 	upstreamModel := normalizeOpenAIModelForUpstream(account, billingModel)
@@ -114,6 +126,9 @@ func (s *OpenAIGatewayService) forwardAnthropicViaNativeAnthropicEndpoint(
 	SetOpsUpstreamEndpoint(c, "/v1/messages")
 	SetOpsUpstreamModel(c, upstreamModel)
 
+	if attempt != nil {
+		attempt.sent = upstreamReq.ContentLength
+	}
 	resp, err := s.doOpenAIUpstream(upstreamReq, proxyURL, account)
 	if err != nil {
 		return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, err, true)
@@ -131,6 +146,10 @@ func (s *OpenAIGatewayService) forwardAnthropicViaNativeAnthropicEndpoint(
 	}
 
 	if clientStream {
+		if attempt != nil && attempt.stream.Excerpt != "" {
+			ctx = context.WithValue(ctx, dshStreamKey{}, &attempt.stream)
+			resp.Header.Del("Content-Length")
+		}
 		return s.handleNativeAnthropicStreamingResponse(ctx, resp, c, account, originalModel, billingModel, upstreamModel, reasoningEffort, startTime)
 	}
 	return s.handleNativeAnthropicBufferedResponse(ctx, resp, c, account, originalModel, billingModel, upstreamModel, reasoningEffort, startTime)
@@ -323,6 +342,8 @@ func (s *OpenAIGatewayService) handleNativeAnthropicBufferedResponse(
 	}, nil
 }
 
+type dshStreamKey struct{}
+
 // handleNativeAnthropicStreamingResponse 处理流式原生 Anthropic 响应：
 // 字节级 SSE 中继（逐行透传、按事件边界 flush），同时解析 usage。
 // 骨架与 handleStreamingResponseAnthropicAPIKeyPassthrough 一致。
@@ -459,6 +480,7 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 		}
 		keepaliveTimer.Reset(keepaliveInterval)
 	}
+	enhanced, _ := ctx.Value(dshStreamKey{}).(*dsh.Stream)
 	inPartialEvent := false
 
 	for {
@@ -518,10 +540,13 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 
 			if !clientDisconnected {
 				restored := reverseToolNamesIfPresentString(c, line)
-				if _, err := io.WriteString(w, restored); err != nil {
-					clientDisconnected = true
-					logger.LegacyPrintf("service.gateway", "[CN Anthropic 直通] Client disconnected during streaming, continue draining upstream for usage: account=%d", account.ID)
-				} else if _, err := io.WriteString(w, "\n"); err != nil {
+				var writeErr error
+				if enhanced != nil {
+					_, writeErr = io.WriteString(w, enhanced.Line(restored))
+				} else if _, writeErr = io.WriteString(w, restored); writeErr == nil {
+					_, writeErr = io.WriteString(w, "\n")
+				}
+				if writeErr != nil {
 					clientDisconnected = true
 					logger.LegacyPrintf("service.gateway", "[CN Anthropic 直通] Client disconnected during streaming, continue draining upstream for usage: account=%d", account.ID)
 				} else if line == "" {

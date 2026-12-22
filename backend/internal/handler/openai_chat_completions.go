@@ -113,6 +113,9 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 		return
 	}
 
+	if h.maybeRejectDSHLargeRequest(c, reqLog, apiKey, len(body)) {
+		return
+	}
 	// 解析渠道级模型映射
 	channelMapping, _ := h.gatewayService.ResolveChannelMappingAndRestrict(c.Request.Context(), apiKey.GroupID, reqModel)
 	// composite 账号池请求：composite 作用域的渠道查找会跨平台行匹配（无 resolved

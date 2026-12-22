@@ -445,6 +445,15 @@
                   t("admin.groups.rpmOverrides")
                 }}</span>
               </button>
+              <button
+                v-if="row.platform === 'deepseek'"
+                data-testid="group-dsh-config"
+                class="flex flex-col items-center gap-0.5 whitespace-nowrap rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700 dark:hover:text-primary-400"
+                @click="dshGroup = row"
+              >
+                <Icon name="cog" size="sm" />
+                <span class="text-xs">{{ t("admin.groups.dsh.title") }}</span>
+              </button>
               <RouterLink :to="{ path: '/admin/client-access', query: { group: String(row.id) } }" class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 hover:text-primary-600">
                 <Icon name="shield" size="sm" />
                 <span class="text-xs">{{ t("admin.clientAccess.title") }}</span>
@@ -4179,6 +4188,13 @@
       </template>
     </BaseDialog>
 
+    <GroupDSHModal
+      v-if="dshGroup"
+      :key="dshGroup.id"
+      :group="dshGroup"
+      @close="dshGroup = null"
+    />
+
     <!-- Group Rate Multipliers Modal -->
     <GroupRateMultipliersModal
       :show="showRateMultipliersModal"
@@ -4235,6 +4251,7 @@ import Select from "@/components/common/Select.vue";
 import PlatformIcon from "@/components/common/PlatformIcon.vue";
 import { platformLabel } from "@/utils/platformColors";
 import Icon from "@/components/icons/Icon.vue";
+import GroupDSHModal from "@/components/admin/group/GroupDSHModal.vue";
 import GroupI18nField from "@/components/admin/group/GroupI18nField.vue";
 import GroupRateMultipliersModal from "@/components/admin/group/GroupRateMultipliersModal.vue";
 import GroupRPMOverridesModal from "@/components/admin/group/GroupRPMOverridesModal.vue";
@@ -4781,6 +4798,7 @@ const editingGroup = ref<AdminGroup | null>(null);
 const deletingGroup = ref<AdminGroup | null>(null);
 const duplicatingGroupIds = reactive(new Set<number>());
 const showRateMultipliersModal = ref(false);
+const dshGroup = ref<AdminGroup | null>(null);
 const rateMultipliersGroup = ref<AdminGroup | null>(null);
 const showRPMOverridesModal = ref(false);
 const rpmOverridesGroup = ref<AdminGroup | null>(null);
