@@ -467,3 +467,25 @@ func TestGatewayRoutesOpenAICountTokensPathIsRegistered(t *testing.T) {
 	router.ServeHTTP(w, req)
 	require.NotEqual(t, http.StatusNotFound, w.Code)
 }
+
+func TestGatewayRoutesOpenRouterVideoPathsAreRegistered(t *testing.T) {
+	router := newGatewayRoutesTestRouter(service.PlatformOpenRouter)
+	registered := make(map[string]bool)
+	for _, route := range router.Routes() {
+		registered[route.Method+" "+route.Path] = true
+	}
+	for _, route := range []string{
+		"POST /v1/videos",
+		"POST /v1/videos/generations",
+		"GET /v1/videos/:request_id",
+		"GET /v1/videos/:request_id/content",
+		"GET /v1/videos/models",
+		"POST /videos",
+		"POST /videos/generations",
+		"GET /videos/:request_id",
+		"GET /videos/:request_id/content",
+		"GET /videos/models",
+	} {
+		require.True(t, registered[route], "%s should be registered for OpenRouter video", route)
+	}
+}
