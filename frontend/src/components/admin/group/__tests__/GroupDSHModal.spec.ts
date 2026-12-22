@@ -64,4 +64,30 @@ describe('GroupDSHModal', () => {
     expect(w.get('.btn-primary').attributes('disabled')).toBeDefined()
     expect(w.text()).toContain('admin.groups.dsh.failed')
   })
+
+  it('keeps observation separate from actual compaction and enables its counters', async () => {
+    groups.getDSHConfig.mockResolvedValueOnce({
+      config: { ...config, statistics: false },
+      stats: {
+        since: '2026-12-22', shadow_large: '10', shadow_eligible: '3',
+        shadow_estimated_bytes: '1024', shadow_history_bytes: '8192',
+        enhanced_large: '60', enhanced_eligible: '30'
+      }
+    })
+    const w = await open()
+    await w.get('input[value="shadow"]').setValue()
+    expect(w.findAll('select')).toHaveLength(3)
+    expect(w.get('.btn-primary').attributes('disabled')).toBeDefined()
+    await w.get('.pick').trigger('click')
+    await w.findAll('button')[2].trigger('click')
+    expect(w.text()).toContain('30.0%')
+    expect(w.text()).toContain('12.5%')
+    await w.findAll('button[aria-pressed]')[4].trigger('click')
+    expect(w.text()).toContain('50.0%')
+    expect(w.text()).not.toContain('30.0%')
+    await w.findAll('button')[0].trigger('click')
+    await w.get('.btn-primary').trigger('click')
+    await flushPromises()
+    expect(groups.saveDSHConfig).toHaveBeenCalledWith(42, { ...config, mode: 'shadow', user_ids: [23] })
+  })
 })

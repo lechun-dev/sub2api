@@ -113,6 +113,7 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 		return
 	}
 
+	h.gatewayService.ObserveDSHUnsupported(c.Request.Context(), c, body, true)
 	if h.maybeRejectDSHLargeRequest(c, reqLog, apiKey, len(body)) {
 		return
 	}

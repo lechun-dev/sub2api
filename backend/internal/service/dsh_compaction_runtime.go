@@ -28,6 +28,7 @@ type dshTicket struct {
 	Plan     *dsh.Plan
 	Original int
 	Last     [32]byte
+	Fallback bool
 	Mode     string
 	Summary  int64
 	Retained int
@@ -65,6 +66,10 @@ func (a *dshAttempt) count(values map[string]int64) {
 	if !a.stats {
 		return
 	}
+	if a.store.redis == nil {
+		warnDSHRedis()
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), dshTimeout)
 	defer cancel()
 	k := dshStatsKey(a.group)
@@ -74,7 +79,9 @@ func (a *dshAttempt) count(values map[string]int64) {
 		pipe.HIncrBy(ctx, k, field, n)
 	}
 	pipe.Expire(ctx, k, 30*24*time.Hour)
-	_, _ = pipe.Exec(ctx)
+	if _, err := pipe.Exec(ctx); err != nil {
+		warnDSHRedis()
+	}
 }
 
 // 2026-12-22 coder(lq): 同一张票只能完成一次阶段切换，防止并发重放和重复计数。
@@ -87,16 +94,18 @@ func (a *dshAttempt) advance(next string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), dshTimeout)
 	defer cancel()
 	ok, err := dshCAS.Run(ctx, a.store.redis, []string{a.key}, a.raw, next, int(dshTTL.Seconds())).Int()
+	if err != nil {
+		warnDSHRedis()
+	}
 	return err == nil && ok == 1
 }
 
 func (s *OpenAIGatewayService) beginDSH(ctx context.Context, c *gin.Context, account *Account, body []byte) ([]byte, *dshAttempt, error) {
-	if c == nil || c.Request == nil || account.Platform != PlatformDeepseek || s.settingService == nil || s.settingService.dsh.redis == nil {
+	if c == nil || c.Request == nil || account.Platform != PlatformDeepseek || s.settingService == nil {
 		return body, nil, nil
 	}
 	ua := c.Request.UserAgent()
-	sid := strings.TrimSpace(c.GetHeader("x-deepseek-harness-session-id"))
-	if !strings.HasPrefix(ua, "deepseek-harness/") || sid == "" || len(sid) > 192 {
+	if !strings.HasPrefix(ua, "deepseek-harness/") {
 		return body, nil, nil
 	}
 	k := getAPIKeyFromContext(c)
@@ -104,33 +113,70 @@ func (s *OpenAIGatewayService) beginDSH(ctx context.Context, c *gin.Context, acc
 	if cfg.Mode == "" {
 		return body, nil, nil
 	}
-	model := gjson.GetBytes(body, "model").Str
-	if cfg.Mode == "enhanced" && (!strings.HasPrefix(ua, "deepseek-harness/0.3.0-rc.4 ") || model != "deepseek-flash") {
-		return body, nil, nil
-	}
 	compact := strings.TrimSpace(c.GetHeader("x-deepseek-harness-compact")) == "1"
 	large := len(body) > cfg.ThresholdMB<<20
-	if !compact && !large && (!cfg.Statistics || !bytes.Contains(body, []byte("compacted-summary"))) {
+	shadow := cfg.Mode == "shadow"
+	if (shadow && (!large || compact)) || (!compact && !large && (!cfg.Statistics || !bytes.Contains(body, []byte("compacted-summary")))) {
 		return body, nil, nil
 	}
 	a := &dshAttempt{store: &s.settingService.dsh, group: *k.GroupID, stats: cfg.Statistics, summary: compact}
-	a.key = fmt.Sprintf("dsh:v1:%d:%d:%d:%x", a.group, k.UserID, k.ID, sha256.Sum256([]byte(model+"\x00"+sid)))
+	if a.store.redis == nil {
+		warnDSHRedis()
+		return body, nil, nil
+	}
+	sid := strings.TrimSpace(c.GetHeader("x-deepseek-harness-session-id"))
+	model := gjson.GetBytes(body, "model").Str
+	var reason string
+	var plan *dsh.Plan
+	if cfg.Mode == "enhanced" || shadow {
+		if !compact && large {
+			values := a.coverage(c, body, "native")
+			if shadow && values == nil {
+				return body, nil, nil
+			}
+			defer func() { a.recordCoverage(cfg, values, reason, plan) }()
+		}
+		if _, ok := dsh.ClientVersion(ua); !ok {
+			reason = "version"
+		} else if model != "deepseek-flash" {
+			reason = "model"
+		}
+	}
+	if reason == "" && (sid == "" || len(sid) > 192) {
+		reason = "session"
+	}
+	if reason != "" {
+		return body, nil, nil
+	}
+	if !compact && large && c.Writer.Written() {
+		reason = "started"
+		return body, nil, nil
+	}
+	// 2026-12-22 coder(lq): 仅观察不创建、读取或消费压缩票据，不改原始请求与上游响应。
+	if shadow {
+		plan, reason = dsh.Analyze(body, cfg.RetainPercent, cfg.MaxRetainKB)
+		return body, nil, nil
+	}
+	a.key = fmt.Sprintf("dsh:v2:%d:%d:%d:%x", a.group, k.UserID, k.ID, sha256.Sum256([]byte(model+"\x00"+sid+"\x00"+strings.SplitN(ua, " ", 2)[0])))
 	rctx, cancel := context.WithTimeout(ctx, dshTimeout)
 	raw, err := a.store.redis.Get(rctx, a.key).Result()
 	cancel()
 	if err != nil && !errors.Is(err, redis.Nil) {
+		reason = "redis"
+		warnDSHRedis()
 		return body, nil, nil
 	}
 	if raw == "" {
-		if compact || !large || c.Writer.Written() {
+		if compact || !large {
 			return body, nil, nil
 		}
 		if cfg.Mode == "enhanced" {
-			a.ticket.Plan = dsh.Prepare(body, cfg.RetainPercent, cfg.MaxRetainKB)
-			if a.ticket.Plan == nil {
+			plan, reason = dsh.Analyze(body, cfg.RetainPercent, cfg.MaxRetainKB)
+			if plan == nil {
 				a.count(map[string]int64{"skipped_unsafe": 1})
 				return body, nil, nil
 			}
+			a.ticket.Plan = plan
 		}
 		a.ticket.Mode = cfg.Mode
 		a.ticket.Stats = cfg.Statistics
@@ -146,11 +192,17 @@ func (s *OpenAIGatewayService) beginDSH(ctx context.Context, c *gin.Context, acc
 		wctx, done := context.WithTimeout(ctx, dshTimeout)
 		defer done()
 		if ok, err := a.store.redis.SetNX(wctx, a.key, data, dshTTL).Result(); err != nil || !ok {
+			reason = "cooldown"
+			if err != nil {
+				reason = "redis"
+				warnDSHRedis()
+			}
 			return body, nil, nil
 		}
 		a.count(map[string]int64{"triggered": 1})
 		return body, nil, ErrDSHCompactionRequired
 	}
+	reason = "cooldown"
 	if json.Unmarshal([]byte(raw), &a.ticket) != nil || a.ticket.Mode != cfg.Mode {
 		return body, nil, nil
 	}
@@ -161,7 +213,8 @@ func (s *OpenAIGatewayService) beginDSH(ctx context.Context, c *gin.Context, acc
 			trimmed, q := a.ticket.Plan.Split(body)
 			if q == "" {
 				a.count(map[string]int64{"skipped_mismatch": 1})
-				return body, nil, nil
+				a.ticket.Fallback = true
+				return body, a, nil
 			}
 			body = trimmed
 			a.stream.Excerpt = q
@@ -170,7 +223,7 @@ func (s *OpenAIGatewayService) beginDSH(ctx context.Context, c *gin.Context, acc
 		}
 		return body, a, nil
 	}
-	if !compact && a.stats && a.ticket.Summary > 0 && dsh.MatchesRetry(body, a.ticket.Last, a.ticket.Quote, cfg.Mode == "enhanced") {
+	if !compact && a.stats && a.ticket.Summary > 0 && dsh.MatchesRetry(body, a.ticket.Last, a.ticket.Quote, cfg.Mode == "enhanced" && !a.ticket.Fallback) {
 		return body, a, nil
 	}
 	return body, nil, nil
@@ -189,9 +242,22 @@ func (a *dshAttempt) finish(result *OpenAIForwardResult, err error) {
 		data, _ := json.Marshal(a.ticket)
 		if a.advance(string(data)) {
 			u := result.Usage
-			a.count(map[string]int64{"summaries": 1, "retained_bytes": int64(a.ticket.Retained), "summary_tokens": int64(u.InputTokens + u.CacheReadInputTokens + u.CacheCreationInputTokens + u.OutputTokens)})
+			metrics := map[string]int64{"summaries": 1, "retained_bytes": int64(a.ticket.Retained), "summary_tokens": int64(u.InputTokens + u.CacheReadInputTokens + u.CacheCreationInputTokens + u.OutputTokens)}
+			if a.ticket.Fallback {
+				metrics["fallback"] = 1
+			} else if a.ticket.Plan != nil {
+				metrics["retained_history_bytes"] = int64(a.ticket.Plan.History)
+				metrics["enhanced_retained_bytes"] = int64(a.ticket.Retained)
+			}
+			a.count(metrics)
 		}
 	} else if a.advance("done") {
-		a.count(map[string]int64{"confirmed": 1, "before_bytes": int64(a.ticket.Original), "summary_bytes": a.ticket.Summary, "retry_bytes": a.sent})
+		metrics := map[string]int64{"confirmed": 1, "before_bytes": int64(a.ticket.Original), "summary_bytes": a.ticket.Summary, "retry_bytes": a.sent}
+		if a.ticket.Fallback {
+			metrics["confirmed_fallback"] = 1
+		} else if a.ticket.Plan != nil {
+			metrics["confirmed_enhanced"] = 1
+		}
+		a.count(metrics)
 	}
 }

@@ -471,7 +471,7 @@ export async function getCapacitySummary(): Promise<
 }
 
 export interface DSHConfig {
-  mode: 'off' | 'overflow' | 'enhanced'
+  mode: 'off' | 'shadow' | 'overflow' | 'enhanced'
   threshold_mb: number
   retain_percent: number
   max_retain_kb: number

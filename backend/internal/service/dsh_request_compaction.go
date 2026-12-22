@@ -23,15 +23,18 @@ type DSHConfig struct {
 }
 
 func DefaultDSHConfig() DSHConfig {
-	return DSHConfig{Mode: "off", ThresholdMB: 8, RetainPercent: 16, MaxRetainKB: 1024, UserIDs: []int64{}, Statistics: true}
+	return DSHConfig{Mode: "off", ThresholdMB: 8, RetainPercent: 16, MaxRetainKB: 2048, UserIDs: []int64{}, Statistics: true}
 }
 
 func (d DSHConfig) Validate() error {
-	if !slices.Contains([]string{"off", "overflow", "enhanced"}, d.Mode) ||
+	if !slices.Contains([]string{"off", "overflow", "enhanced", "shadow"}, d.Mode) ||
 		!slices.Contains([]int{5, 6, 7, 8, 10}, d.ThresholdMB) ||
 		!slices.Contains([]int{10, 16, 20, 25}, d.RetainPercent) ||
 		!slices.Contains([]int{256, 512, 1024, 2048}, d.MaxRetainKB) {
 		return errors.New("DSH 压缩策略、阈值或保留量无效")
+	}
+	if d.Mode == "shadow" && !d.Statistics {
+		return errors.New("仅观察模式需要启用统计")
 	}
 	if len(d.UserIDs) > 500 || (d.Mode != "off" && !d.AllUsers && len(d.UserIDs) == 0) {
 		return errors.New("请指定 1 至 500 个灰度用户，或明确选择全部用户")
