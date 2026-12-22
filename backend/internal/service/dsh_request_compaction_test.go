@@ -12,6 +12,8 @@ func TestParseDSHRequestCompactionThresholdMB(t *testing.T) {
 		"":     0,
 		"0":    0,
 		"5":    5,
+		"6":    6,
+		"7":    7,
 		" 8 ":  8,
 		"10":   10,
 		"-1":   0,
@@ -25,6 +27,8 @@ func TestParseDSHRequestCompactionThresholdMB(t *testing.T) {
 func TestValidateDSHRequestCompactionThresholdMB(t *testing.T) {
 	require.NoError(t, ValidateDSHRequestCompactionThresholdMB(0))
 	require.NoError(t, ValidateDSHRequestCompactionThresholdMB(5))
+	require.NoError(t, ValidateDSHRequestCompactionThresholdMB(6))
+	require.NoError(t, ValidateDSHRequestCompactionThresholdMB(7))
 	require.NoError(t, ValidateDSHRequestCompactionThresholdMB(10))
 	require.Error(t, ValidateDSHRequestCompactionThresholdMB(-1))
 	require.Error(t, ValidateDSHRequestCompactionThresholdMB(1025))

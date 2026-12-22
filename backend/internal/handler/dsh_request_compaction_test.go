@@ -31,6 +31,8 @@ func TestDSHRequestCompactionRequired(t *testing.T) {
 		{name: "other client", userAgent: regularUA, platform: deepseek, bodyBytes: 8 << 20, thresholdMB: threshold5, want: false},
 		{name: "at threshold", userAgent: dshUA, platform: deepseek, bodyBytes: threshold5 << 20, thresholdMB: threshold5, want: false},
 		{name: "over 5MB", userAgent: dshUA, platform: deepseek, bodyBytes: threshold5<<20 + 1, thresholdMB: threshold5, want: true},
+		{name: "over 6MB", userAgent: dshUA, platform: deepseek, bodyBytes: 6<<20 + 1, thresholdMB: 6, want: true},
+		{name: "over 7MB", userAgent: dshUA, platform: deepseek, bodyBytes: 7<<20 + 1, thresholdMB: 7, want: true},
 		{name: "over 8MB", userAgent: dshUA, platform: deepseek, bodyBytes: 8<<20 + 1, thresholdMB: 8, want: true},
 		{name: "over 10MB", userAgent: dshUA, platform: deepseek, bodyBytes: 10<<20 + 1, thresholdMB: 10, want: true},
 		{name: "compaction request exempt", userAgent: dshUA, platform: deepseek, compactHeader: "1", bodyBytes: 8 << 20, thresholdMB: threshold5, want: false},

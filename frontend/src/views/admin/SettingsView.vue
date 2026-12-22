@@ -5280,6 +5280,8 @@
                     {{ t("admin.settings.gatewayForwarding.dshRequestCompactionUnlimited") }}
                   </option>
                   <option :value="5">5 MB</option>
+                  <option :value="6">6 MB</option>
+                  <option :value="7">7 MB</option>
                   <option :value="8">8 MB</option>
                   <option :value="10">10 MB</option>
                 </select>
