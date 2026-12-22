@@ -7,15 +7,19 @@ import {
 } from '../groupsVideoModelPricing'
 
 describe('Grok video model pricing form', () => {
-  it('provides editable rows for both canonical Grok video families', () => {
+  it('provides editable rows for Grok and the confirmed OpenRouter video models', () => {
     const form = createVideoModelPricesForm()
 
     expect(videoModelPriceFamilyRows(form).map(({ key }) => key)).toEqual([
       'grok-imagine-video',
-      'grok-imagine-video-1.5'
+      'grok-imagine-video-1.5',
+      'alibaba/wan-3.0',
+      'meta/muse-video-2',
+      'bytedance/seedance-2.5'
     ])
     expect(form['grok-imagine-video']['480p']).toBeNull()
     expect(form['grok-imagine-video-1.5']['1080p']).toBeNull()
+    expect(form['alibaba/wan-3.0']['720p']).toBeNull()
   })
 
   it('serializes only finite non-negative prices and preserves future families', () => {

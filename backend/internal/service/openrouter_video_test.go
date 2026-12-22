@@ -116,3 +116,16 @@ func TestOpenRouterVideoModelsListsVideoCatalog(t *testing.T) {
 	require.Equal(t, "https://openrouter.ai/api/v1/videos/models", upstream.requests[0].URL.String())
 	require.Equal(t, "Bearer sk-or-video-test", upstream.requests[0].Header.Get("Authorization"))
 }
+
+func TestOpenRouterVideoModelPricingKeysSupportConfirmedModels(t *testing.T) {
+	prices := NormalizeVideoModelPrices(map[string]map[string]float64{
+		"alibaba/wan-3.0":        {"480p": 0.02, "720p": 0.04, "1080p": 0.08},
+		"meta/muse-video-2":      {"720p": 0.06},
+		"bytedance/seedance-2.5": {"480p": 0.07},
+	})
+	require.Equal(t, 0.02, *LookupVideoModelPrice(prices, "alibaba/wan-3.0", "480p"))
+	require.Equal(t, 0.04, *LookupVideoModelPrice(prices, "alibaba/wan-3.0", "720p"))
+	require.Equal(t, 0.08, *LookupVideoModelPrice(prices, "alibaba/wan-3.0", "1080p"))
+	require.Equal(t, 0.06, *LookupVideoModelPrice(prices, "meta/muse-video-2", "720p"))
+	require.Equal(t, 0.07, *LookupVideoModelPrice(prices, "bytedance/seedance-2.5", "480p"))
+}

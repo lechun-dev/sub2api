@@ -9,6 +9,15 @@ export const grokVideoPriceFamilies = [
   { key: 'grok-imagine-video-1.5', label: 'grok-imagine-video-1.5' }
 ] as const
 
+// 已确认接入的 OpenRouter 视频模型；使用 OpenRouter 视频目录的完整 model ID。
+export const openRouterVideoPriceFamilies = [
+  { key: 'alibaba/wan-3.0', label: 'alibaba/wan-3.0' },
+  { key: 'meta/muse-video-2', label: 'meta/muse-video-2' },
+  { key: 'bytedance/seedance-2.5', label: 'bytedance/seedance-2.5' }
+] as const
+
+const videoPriceFamilies = [...grokVideoPriceFamilies, ...openRouterVideoPriceFamilies]
+
 export type VideoModelPrices = Record<string, Record<string, number>>
 export type VideoModelPricesForm = Record<string, Record<string, number | string | null>>
 
@@ -43,7 +52,7 @@ export function createVideoModelPricesForm(
     }
   }
 
-  for (const { key } of grokVideoPriceFamilies) {
+  for (const { key } of videoPriceFamilies) {
     form[key] ??= emptyTiers()
   }
   return form
@@ -67,11 +76,11 @@ export function serializeVideoModelPrices(form: VideoModelPricesForm): VideoMode
 }
 
 export function videoModelPriceFamilyRows(form: VideoModelPricesForm) {
-  const known = new Set<string>(grokVideoPriceFamilies.map(({ key }) => key))
+  const known = new Set<string>(videoPriceFamilies.map(({ key }) => key))
   const extra = Object.keys(form)
     .map(normalizeFamily)
     .filter((family) => family && !known.has(family))
     .sort()
     .map((key) => ({ key, label: key }))
-  return [...grokVideoPriceFamilies, ...extra]
+  return [...videoPriceFamilies, ...extra]
 }
