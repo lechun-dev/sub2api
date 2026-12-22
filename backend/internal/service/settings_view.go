@@ -28,12 +28,10 @@ type SystemSettings struct {
 	// ConversationArchiveExcludedHarnessUserIDs 是会话存档排除的本机客户端标识
 	// （DSH 的 x-deepseek-harness-user-id），命中的请求完全不归档。
 	ConversationArchiveExcludedHarnessUserIDs []string
-	// DSHRequestCompactionThresholdMB 是 DSH 请求体触发自动压缩的阈值（MiB），0 表示不限。
-	DSHRequestCompactionThresholdMB int
-	LoginAgreementEnabled           bool
-	LoginAgreementMode              string
-	LoginAgreementUpdatedAt         string
-	LoginAgreementDocuments         []LoginAgreementDocument
+	LoginAgreementEnabled                     bool
+	LoginAgreementMode                        string
+	LoginAgreementUpdatedAt                   string
+	LoginAgreementDocuments                   []LoginAgreementDocument
 
 	SMTPHost               string
 	SMTPPort               int

@@ -59,7 +59,6 @@ func (s *SettingService) InitializeDefaultSettings(ctx context.Context) error {
 		SettingKeyEmailVerifyEnabled:                        "false",
 		SettingKeyRegistrationEmailSuffixWhitelist:          "[]",
 		SettingKeyConversationArchiveExcludedHarnessUserIDs: "[]",
-		SettingKeyDSHRequestCompactionThresholdMB:           "0",
 		SettingKeyRegistrationEmailDomainQuotaEnabled:       "false",
 		SettingKeyPromoCodeEnabled:                          "true", // 默认启用优惠码功能
 		SettingKeyLoginAgreementEnabled:                     "false",
@@ -335,7 +334,6 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 		StepUpEnabled:                             settings[SettingKeyStepUpEnabled] == "true",         // 默认关闭
 		AuditLogRetentionDays:                     parseAuditLogRetentionDays(settings[SettingKeyAuditLogRetentionDays]),
 		ConversationArchiveExcludedHarnessUserIDs: ParseConversationArchiveExcludedHarnessUserIDs(settings[SettingKeyConversationArchiveExcludedHarnessUserIDs]),
-		DSHRequestCompactionThresholdMB:           ParseDSHRequestCompactionThresholdMB(settings[SettingKeyDSHRequestCompactionThresholdMB]),
 		LoginAgreementEnabled:                     settings[SettingKeyLoginAgreementEnabled] == "true",
 		LoginAgreementMode:                        normalizeLoginAgreementMode(settings[SettingKeyLoginAgreementMode]),
 		LoginAgreementUpdatedAt:                   loginAgreementUpdatedAt,

@@ -526,9 +526,6 @@ export default {
       gatewayForwarding: {
         title: '请求转发行为',
         description: '控制请求转发到上游 OAuth 账号时的行为',
-        dshRequestCompactionThreshold: 'DSH 超大请求体压缩阈值',
-        dshRequestCompactionUnlimited: '不限',
-        dshRequestCompactionThresholdHint: '仅对 DeepSeek + DSH 的 /v1/messages 与 /v1/chat/completions 请求生效。超过阈值时网关返回上下文超限错误，DSH 会自动压缩上下文后重试；带压缩标记的请求不受限。默认不限。',
         grokDefaultTextModel: '默认 Grok 文本模型',
         grokDefaultTextModelHint: '用于空模型值；仅在右侧开关开启时也用于其他客户端模型命名空间。允许填写自定义 Grok 模型 ID。',
         grokCrossClientMap: '映射其他客户端模型到 Grok',

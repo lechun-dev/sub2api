@@ -320,8 +320,6 @@ const (
 	// 会话存档设置
 	// 会话存档排除的本机客户端标识（DSH 的 x-deepseek-harness-user-id），命中的请求不归档，默认空
 	SettingKeyConversationArchiveExcludedHarnessUserIDs = "conversation_archive_excluded_harness_user_ids"
-	// DSH 请求体超过此阈值时由网关返回上下文超限错误，触发 DSH 自动压缩后重试。0=不限，单位 MiB。
-	SettingKeyDSHRequestCompactionThresholdMB = "dsh_request_compaction_threshold_mb"
 
 	// LinuxDo Connect OAuth 登录设置
 	SettingKeyLinuxDoConnectEnabled      = "linuxdo_connect_enabled"

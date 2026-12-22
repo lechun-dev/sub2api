@@ -170,6 +170,7 @@ function mountView() {
         GroupCapacityBadge: true,
         GroupRateMultipliersModal: true,
         GroupRPMOverridesModal: true,
+        GroupDSHModal: true,
         VueDraggable: true
       }
     }
@@ -216,6 +217,20 @@ describe('GroupsView duplicate action', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+  })
+
+  it('offers DSH settings only on the DeepSeek row and passes its group', async () => {
+    listGroups.mockResolvedValueOnce({
+      items: [{ ...sourceGroup, platform: 'openai' }, { ...sourceGroup, id: 51, platform: 'deepseek' }],
+      total: 2, page: 1, page_size: 20, pages: 1
+    })
+    const wrapper = mountView()
+    await flushPromises()
+    const actions = wrapper.findAll('[data-testid="group-dsh-config"]')
+    expect(actions).toHaveLength(1)
+    await actions[0].trigger('click')
+    expect(wrapper.getComponent({ name: 'GroupDSHModal' }).props('group')).toMatchObject({ id: 51 })
+    wrapper.unmount()
   })
 
   it('duplicates the selected group, reports success, and refreshes the list', async () => {

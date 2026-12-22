@@ -470,7 +470,33 @@ export async function getCapacitySummary(): Promise<
   return data
 }
 
+export interface DSHConfig {
+  mode: 'off' | 'overflow' | 'enhanced'
+  threshold_mb: number
+  retain_percent: number
+  max_retain_kb: number
+  all_users: boolean
+  user_ids: number[]
+  statistics: boolean
+}
+
+export interface DSHSettings {
+  config: DSHConfig
+  stats: Record<string, string> | null
+}
+
+export async function getDSHConfig(id: number): Promise<DSHSettings> {
+  const { data } = await apiClient.get<DSHSettings>(`/admin/groups/${id}/dsh-compaction`)
+  return data
+}
+
+export async function saveDSHConfig(id: number, config: DSHConfig): Promise<void> {
+  await apiClient.put(`/admin/groups/${id}/dsh-compaction`, config)
+}
+
 export const groupsAPI = {
+  getDSHConfig,
+  saveDSHConfig,
   list,
   getAll,
   getByPlatform,

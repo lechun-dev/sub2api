@@ -105,9 +105,6 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 	setOpsRequestContext(c, reqModel, reqStream)
 	setOpsEndpointContext(c, "", int16(service.RequestTypeFromLegacy(reqStream, false)))
 
-	if h.maybeRejectDSHLargeRequest(c, reqLog, openAICompatibleRequestPlatform(c.Request.Context(), apiKey), len(body), false) {
-		return
-	}
 	if decision := h.checkSecurityAudit(c, reqLog, apiKey, subject, service.ContentModerationProtocolOpenAIChat, reqModel, body); decision != nil && !decision.AllowNextStage {
 		h.openAISecurityAuditError(c, decision)
 		return
@@ -116,6 +113,9 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 		return
 	}
 
+	if h.maybeRejectDSHLargeRequest(c, reqLog, apiKey, len(body)) {
+		return
+	}
 	// 解析渠道级模型映射
 	channelMapping, _ := h.gatewayService.ResolveChannelMappingAndRestrict(c.Request.Context(), apiKey.GroupID, reqModel)
 	// composite 账号池请求：composite 作用域的渠道查找会跨平台行匹配（无 resolved

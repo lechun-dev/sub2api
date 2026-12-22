@@ -1,0 +1,175 @@
+<template>
+  <BaseDialog :show="true" :title="title" width="wide" :show-close-button="!saving"
+    :close-on-escape="!saving" @close="close">
+    <div v-if="!config" class="py-8 text-center text-sm text-gray-500" role="status">
+      {{ loadError ? label('failed') : t('common.loading') }}
+      <button v-if="loadError" type="button" class="btn btn-secondary ml-3" @click="load">{{ t('common.refresh') }}</button>
+    </div>
+    <div v-else class="space-y-5 text-sm text-gray-700 dark:text-gray-200">
+      <div class="flex gap-6 border-b border-gray-200 dark:border-dark-600">
+        <button v-for="tab in ['settings', 'report']" :key="tab" type="button"
+          class="border-b-2 pb-2 font-medium" :aria-pressed="active === tab"
+          :class="active === tab ? 'border-primary-500 text-primary-600 dark:text-primary-400' : 'border-transparent text-gray-500'"
+          @click="active = tab">{{ label(tab) }}</button>
+      </div>
+      <fieldset v-show="active === 'settings'" class="space-y-5" :disabled="saving">
+        <div class="space-y-3">
+          <div class="grid grid-cols-3 gap-2">
+            <label v-for="mode in modes" :key="mode" class="flex cursor-pointer items-center justify-center gap-2 rounded-xl border px-2 py-3 font-medium"
+              :class="config.mode === mode ? 'border-primary-500 bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' : 'border-gray-200 dark:border-dark-600'">
+              <input v-model="config.mode" type="radio" name="dsh-mode" :value="mode" class="accent-primary-600" />
+              {{ label(mode) }}
+            </label>
+          </div>
+          <p class="text-xs leading-5" :class="config.mode === 'overflow' ? 'text-amber-600' : 'text-gray-500 dark:text-gray-400'">
+            {{ label(config.mode + 'Hint') }}
+          </p>
+        </div>
+        <template v-if="config.mode !== 'off'">
+          <div>
+            <div class="grid gap-4 sm:grid-cols-3">
+              <label>{{ label('threshold') }}
+                <select v-model.number="config.threshold_mb" class="input mt-1.5 w-full">
+                  <option v-for="n in [5,6,7,8,10]" :key="n" :value="n">{{ n }} MiB</option>
+                </select>
+              </label>
+              <template v-if="config.mode === 'enhanced'">
+                <label>{{ label('ratio') }}
+                  <select v-model.number="config.retain_percent" class="input mt-1.5 w-full">
+                    <option v-for="n in [10,16,20,25]" :key="n" :value="n">{{ n }}%</option>
+                  </select>
+                </label>
+                <label>{{ label('cap') }}
+                  <select v-model.number="config.max_retain_kb" class="input mt-1.5 w-full">
+                    <option v-for="n in [256,512,1024,2048]" :key="n" :value="n">{{ n >= 1024 ? n / 1024 + ' MiB' : n + ' KiB' }}</option>
+                  </select>
+                </label>
+              </template>
+            </div>
+            <p v-if="config.mode === 'enhanced'" class="mt-2 text-xs text-gray-500 dark:text-gray-400">{{ label('budget') }}</p>
+          </div>
+          <fieldset class="space-y-3 border-t border-gray-200 pt-4 dark:border-dark-600">
+            <div class="flex flex-wrap items-center gap-4">
+              <span class="font-medium">{{ label('scope') }}</span>
+              <label v-for="all in [false,true]" :key="String(all)" class="flex items-center gap-2">
+                <input v-model="config.all_users" type="radio" name="dsh-scope" :value="all" class="accent-primary-600" />
+                {{ label(all ? 'all' : 'selected') }}
+              </label>
+            </div>
+            <UserSelector v-if="!config.all_users" v-model="config.user_ids" />
+            <p v-if="missingUser" role="status" class="text-xs text-amber-600">{{ label('choose') }}</p>
+          </fieldset>
+        </template>
+        <div class="flex items-center justify-between gap-3 rounded-xl bg-gray-50 p-4 dark:bg-dark-700">
+          <div>
+            <div class="font-medium">{{ label('track') }}</div>
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ label('privacy') }}</p>
+          </div>
+          <Toggle v-model="config.statistics" :aria-label="label('track')" />
+        </div>
+      </fieldset>
+      <section v-if="active === 'report'" class="space-y-4">
+        <div class="flex items-center justify-between gap-3">
+          <span class="text-gray-500">{{ stats === null ? label('unavailable') : stats.since ?
+            t('admin.groups.dsh.since', { date: new Date(stats.since).toLocaleString() }) : label('empty') }}</span>
+          <button type="button" class="btn btn-secondary btn-sm" :disabled="refreshing" @click="refresh">{{ t('common.refresh') }}</button>
+        </div>
+        <template v-if="stats?.since">
+          <dl class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <div v-for="key in metrics" :key="key" class="rounded-xl border border-gray-200 p-3 dark:border-dark-600">
+              <dt class="text-xs text-gray-500 dark:text-gray-400">{{ label(key) }}</dt>
+              <dd class="mt-1 text-lg font-semibold tabular-nums">{{ metric(key) }}</dd>
+            </div>
+          </dl>
+          <p class="text-xs leading-5 text-gray-500 dark:text-gray-400">{{ label('accounting') }}</p>
+        </template>
+      </section>
+    </div>
+    <template #footer>
+      <button type="button" class="btn btn-secondary" :disabled="saving" @click="close">{{ t('common.cancel') }}</button>
+      <button v-if="active === 'settings'" type="button" class="btn btn-primary" :disabled="!config || saving || missingUser" @click="save">
+        {{ t(saving ? 'common.saving' : 'common.save') }}
+      </button>
+    </template>
+  </BaseDialog>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import type { AdminGroup } from '@/types'
+import { adminAPI } from '@/api/admin'
+import type { DSHConfig, DSHSettings } from '@/api/admin/groups'
+import { useAppStore } from '@/stores/app'
+import BaseDialog from '@/components/common/BaseDialog.vue'
+import Toggle from '@/components/common/Toggle.vue'
+import UserSelector from '@/views/admin/settings/OpenAIFastPolicyUserSelector.vue'
+
+const props = defineProps<{ group: AdminGroup }>()
+const emit = defineEmits<{ close: [] }>()
+const { t } = useI18n()
+const app = useAppStore()
+const label = (key: string) => t('admin.groups.dsh.' + key)
+const title = computed(() => label('title') + ' · ' + props.group.name)
+const modes = ['off', 'overflow', 'enhanced'] as const
+const active = ref('settings')
+const config = ref<DSHConfig>()
+const stats = ref<DSHSettings['stats']>(null)
+const saving = ref(false)
+const refreshing = ref(false)
+const loadError = ref(false)
+const missingUser = computed(() => config.value && config.value.mode !== 'off' &&
+  !config.value.all_users && !config.value.user_ids.length)
+const metrics = ['triggered','confirmed','rate','before_bytes','summary_bytes','retry_bytes','net',
+  'retained_bytes','summary_tokens','summaries','failed_attempts','skipped_unsafe','skipped_mismatch']
+
+function metric(key: string) {
+  const value = (name: string) => Number(stats.value?.[name] || 0)
+  if (key === 'rate') return value('triggered') ? (100 * value('confirmed') / value('triggered')).toFixed(1) + '%' : '—'
+  const n = key === 'net' ? value('before_bytes') - value('summary_bytes') - value('retry_bytes') : value(key)
+  return key === 'net' || key.endsWith('_bytes') ? (n / 1048576).toFixed(2) + ' MiB' : n.toLocaleString()
+}
+
+async function load() {
+  loadError.value = false
+  try {
+    const result = await adminAPI.groups.getDSHConfig(props.group.id)
+    config.value = result.config
+    stats.value = result.stats
+  } catch {
+    loadError.value = true
+  }
+}
+
+async function refresh() {
+  refreshing.value = true
+  try {
+    stats.value = (await adminAPI.groups.getDSHConfig(props.group.id)).stats
+  } catch {
+    stats.value = null
+  } finally {
+    refreshing.value = false
+  }
+}
+
+function close() {
+  if (!saving.value) emit('close')
+}
+
+async function save() {
+  if (!config.value || saving.value || missingUser.value) return
+  saving.value = true
+  try {
+    await adminAPI.groups.saveDSHConfig(props.group.id, {
+      ...config.value, user_ids: config.value.all_users ? [] : config.value.user_ids
+    })
+    app.showSuccess(label('saved'))
+    emit('close')
+  } catch {
+    app.showError(t('admin.groups.failedToSave'))
+  } finally {
+    saving.value = false
+  }
+}
+onMounted(load)
+</script>
