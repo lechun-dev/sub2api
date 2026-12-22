@@ -129,3 +129,19 @@ func TestOpenRouterVideoModelPricingKeysSupportConfirmedModels(t *testing.T) {
 	require.Equal(t, 0.06, *LookupVideoModelPrice(prices, "meta/muse-video-2", "720p"))
 	require.Equal(t, 0.07, *LookupVideoModelPrice(prices, "bytedance/seedance-2.5", "480p"))
 }
+
+func TestOpenRouterVideoBillingResolutionDefaultsForModels(t *testing.T) {
+	svc, _ := openRouterVideoTestService(openRouterJSONResponse(http.StatusAccepted, `{"id":"job-1","polling_url":"https://openrouter.ai/api/v1/videos/job-1","status":"pending"}`))
+	account := openRouterVideoTestAccount()
+	c, _ := openRouterVideoTestContext(http.MethodPost, "/v1/videos")
+	c.Request.Header.Set("Content-Type", "application/json")
+	result, err := svc.ForwardOpenRouterVideo(c.Request.Context(), c, account, OpenRouterVideoEndpointCreate, "", []byte(`{"model":"alibaba/wan-3.0","prompt":"waves","duration":5}`))
+	require.NoError(t, err)
+	require.Equal(t, VideoBillingResolution1080P, result.VideoResolution)
+	require.Equal(t, 5, result.VideoDurationSeconds)
+
+	// Muse Video 2 仅支持 720p；Seedance 2.5 没有公开默认分辨率，保留 480p 兜底并要求显式传 resolution。
+	require.Equal(t, VideoBillingResolution720P, openRouterVideoDefaultBillingResolution("meta/muse-video-2"))
+	require.Equal(t, "", openRouterVideoDefaultBillingResolution("bytedance/seedance-2.5"))
+	require.Equal(t, 30, NormalizeVideoBillingDurationSecondsOrDefault(30))
+}
