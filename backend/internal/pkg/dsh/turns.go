@@ -30,8 +30,12 @@ func userText(m gjson.Result) bool {
 	if m.Get("role").Str != "user" || !m.Get("content").IsArray() || len(m.Map()) != 2 {
 		return false
 	}
+	return userBlocks(m.Get("content").Array())
+}
+
+func userBlocks(blocks []gjson.Result) bool {
 	hasText := false
-	for _, b := range m.Get("content").Array() {
+	for _, b := range blocks {
 		if !visibleText(b) {
 			return false
 		}
@@ -91,12 +95,16 @@ func assistantBlocks(m gjson.Result, calls map[string]bool, out *[]json.RawMessa
 }
 
 func toolPair(assistant, result gjson.Result) bool {
+	return pairedResults(assistant, result, result.Get("content").Array())
+}
+
+func pairedResults(assistant, result gjson.Result, blocks []gjson.Result) bool {
 	pending := map[string]bool{}
 	if !assistantBlocks(assistant, pending, nil) || result.Get("role").Str != "user" ||
 		len(result.Map()) != 2 || !result.Get("content").IsArray() {
 		return false
 	}
-	for _, b := range result.Get("content").Array() {
+	for _, b := range blocks {
 		id := b.Get("tool_use_id").Str
 		if b.Get("type").Str != "tool_result" || !pending[id] {
 			return false

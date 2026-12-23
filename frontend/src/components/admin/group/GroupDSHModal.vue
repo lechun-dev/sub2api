@@ -83,7 +83,7 @@
           </div>
           <dl class="grid grid-cols-2 gap-3 sm:grid-cols-3">
             <div v-for="key in active === 'coverage' ? coverageMetrics : metrics" :key="key" class="rounded-xl border border-gray-200 p-3 dark:border-dark-600">
-              <dt class="text-xs text-gray-500 dark:text-gray-400">{{ label(key) }}</dt>
+              <dt class="text-xs text-gray-500 dark:text-gray-400">{{ key.startsWith('version:') ? key.slice(8) : label(key) }}</dt>
               <dd class="mt-1 text-lg font-semibold tabular-nums">{{ metric(key) }}</dd>
             </div>
           </dl>
@@ -127,20 +127,41 @@ const loadError = ref(false)
 const missingUser = computed(() => config.value && config.value.mode !== 'off' &&
   !config.value.all_users && !config.value.user_ids.length)
 const coverageMode = ref('shadow')
-const metrics = ['triggered', 'confirmed', 'rate', 'confirmed_enhanced', 'fallback', 'confirmed_fallback',
+const metrics = ['triggered', 'confirmed', 'rate', 'triggered_enhanced', 'triggered_fallback', 'confirmed_enhanced', 'fallback', 'confirmed_fallback',
   'before_bytes', 'summary_bytes', 'retry_bytes', 'net', 'retained_bytes', 'actual_share',
   'summary_tokens', 'summaries', 'failed_attempts', 'skipped_unsafe', 'skipped_mismatch']
-const coverageMetrics = computed(() => ['large', 'eligible', 'eligible_rate', 'large_bytes', 'estimated_bytes', 'estimated_share',
-  'rc2', 'rc3', 'rc4', 'v021rc5', 'v021', 'other', 'tools', 'thinking', 'chat', 'messages_other',
+// 2026-12-23 coder(lq): 同一分组保留历史计数。旧版固定桶与同名的新版本合并显示，不重复累计。
+const legacyVersions: Record<string, string> = {
+  rc2: '0.3.0-rc.2', rc3: '0.3.0-rc.3', rc4: '0.3.0-rc.4', v021rc5: '0.2.1-rc.5'
+}
+const versions = computed(() => {
+  const prefix = coverageMode.value + '_'
+  const counts: Record<string, number> = {}
+  for (const [field, count] of Object.entries(stats.value ?? {})) {
+    if (!field.startsWith(prefix)) continue
+    const name = field.slice(prefix.length)
+    const key = legacyVersions[name] ? 'version:' + legacyVersions[name] : name
+    if (key.startsWith('version:')) counts[key] = (counts[key] ?? 0) + Number(count)
+  }
+  return counts
+})
+const coverageMetrics = computed(() => ['large', 'eligible', 'eligible_rate', 'native', 'native_tool', 'native_budget', 'native_range',
+  'large_bytes', 'estimated_bytes', 'estimated_share',
+  'tools', 'thinking', 'chat', 'messages_other',
   'skip_protocol', 'skip_version', 'skip_model', 'skip_session', 'skip_active_tool', 'skip_last',
-  'skip_short', 'skip_unsafe', 'skip_budget', 'skip_invalid', 'skip_cooldown', 'skip_started', 'skip_redis'
-].filter(key => !key.startsWith('skip_') || Number(stats.value?.[coverageMode.value + '_' + key]) > 0))
+  'skip_short', 'skip_unsafe', 'skip_budget', 'skip_invalid', 'skip_cooldown', 'skip_started', 'skip_redis',
+  ...Object.keys(versions.value).sort((a, b) => versions.value[b] - versions.value[a]), 'v021', 'other'
+].filter(key => !(key.startsWith('skip_') || ['v021', 'other'].includes(key)) || Number(stats.value?.[coverageMode.value + '_' + key]) > 0))
 
 function metric(key: string) {
   const prefix = active.value === 'coverage' ? coverageMode.value + '_' : ''
   const value = (name: string) => Number(stats.value?.[prefix + name] || 0)
   const percent = (num: string, base: string) => value(base) ? (100 * value(num) / value(base)).toFixed(1) + '%' : '—'
-  if (key === 'eligible_rate') return percent('eligible', 'large')
+  if (key.startsWith('version:')) return versions.value[key].toLocaleString()
+  if (key === 'eligible_rate') {
+    const total = value('large')
+    return total ? (100 * (value('eligible') + value('native')) / total).toFixed(1) + '%' : '—'
+  }
   if (key === 'estimated_share') return percent('estimated_bytes', 'history_bytes')
   if (key === 'actual_share') return percent('enhanced_retained_bytes', 'retained_history_bytes')
   if (key === 'rate') return percent('confirmed', 'triggered')

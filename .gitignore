@@ -137,6 +137,7 @@ docs/*
 !docs/client-access-policy.md
 !docs/admin-api-keys.md
 !docs/conversation-archive.md
+!docs/dsh-compaction-handoff.md
 !docs/UPSTREAM-MERGE-PROTECTION.md
 !docs/internal-conversation-api.md
 !docs/admin-api-key-lookup.md

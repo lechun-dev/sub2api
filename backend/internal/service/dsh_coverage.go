@@ -12,6 +12,15 @@ import (
 	"github.com/tidwall/gjson"
 )
 
+// 2026-12-23 coder(lq): 限制外部版本号带来的统计字段数量；新版本超过容量后汇总，
+// 已有版本和固定指标仍可累加。脚本与本次覆盖计数在同一 Redis 事务中执行。
+const dshVersionCounter = `
+local field = ARGV[1]
+if redis.call("HLEN",KEYS[1]) >= 128 and redis.call("HEXISTS",KEYS[1],field) == 0 then
+    field = ARGV[2]
+end
+return redis.call("HINCRBY",KEYS[1],field,1)`
+
 var lastDSHRedisWarning atomic.Int64
 
 func warnDSHRedis() {
@@ -33,7 +42,7 @@ func (a *dshAttempt) coverage(c *gin.Context, body []byte, route string) map[str
 		return nil
 	}
 	c.Set(seen, true)
-	version, _ := dsh.ClientVersion(c.Request.UserAgent())
+	version := dsh.ClientVersion(c.Request.UserAgent())
 	values := map[string]int64{"large": 1, version: 1, "large_bytes": int64(len(body))}
 	if route != "native" {
 		values[route] = 1
@@ -67,6 +76,9 @@ func (a *dshAttempt) recordCoverage(cfg DSHConfig, values map[string]int64, reas
 	}
 	if reason != "" {
 		values["skip_"+reason] = 1
+	} else if plan != nil && plan.Native != "" {
+		values["native"] = 1
+		values["native_"+plan.Native] = 1
 	} else if plan != nil {
 		values["eligible"] = 1
 		values["estimated_bytes"] = int64(plan.Retained)

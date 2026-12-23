@@ -13,6 +13,7 @@ import (
 
 // 2026-12-22 coder(lq): 只在服务端触发的溢出恢复中使用；按完整消息校验，不能把别的历史拼入摘要。
 type Plan struct {
+	Native   string `json:",omitempty"`
 	Prefix   [32]byte
 	Pruned   [32]byte
 	History  int
@@ -55,6 +56,9 @@ func dshPrefixDigest(messages []gjson.Result) [32]byte {
 
 func Prepare(body []byte, percent, maxKiB int) *Plan {
 	p, _ := Analyze(body, percent, maxKiB)
+	if p != nil && p.Native != "" {
+		return nil
+	}
 	return p
 }
 
@@ -65,26 +69,44 @@ func Analyze(body []byte, percent, maxKiB int) (*Plan, string) {
 	}
 	root := gjson.ParseBytes(body)
 	history := root.Get("messages")
-	if root.Get("model").Str != "deepseek-flash" || !root.Get("stream").Bool() || !history.IsArray() {
+	if root.Get("model").Str != "deepseek-flash" || root.Get("stream").Type != gjson.True || !history.IsArray() {
 		return nil, "invalid"
 	}
 	m := history.Array()
-	if len(m) < 5 {
+	if len(m) < 3 {
 		return nil, "short"
 	}
+	if reason := validatePairs(m); reason != "" {
+		return nil, reason
+	}
 	last := m[len(m)-1]
-	if !userText(last) {
-		if last.Get("content.0.type").Str == "tool_result" {
-			return nil, "active_tool"
+	blocks := last.Get("content").Array()
+	if last.Get("content.0.type").Str == "tool_result" {
+		if len(m) < 5 {
+			return nil, "short"
 		}
+		pair := m[len(m)-2:]
+		p := &Plan{Native: "tool", Last: pairDigest(pair)}
+		if pruned := prunedHistory(pair); pruned != nil {
+			p.Pruned = pairDigest(pruned)
+		}
+		return p, ""
+	}
+	text := withoutReminders(blocks)
+	if !userBlocks(text) {
 		return nil, "last"
 	}
-	m = m[:len(m)-1]
 	p := &Plan{
 		History: len(history.Raw),
 		Budget:  min(len(history.Raw)*percent/100, maxKiB<<10),
-		Last:    userDigest(last.Get("content").Array()),
+		Last:    userDigest(text),
 	}
+	// 2026-12-23 coder(lq): 只有原生恢复边界已验证才能降级；引用限制不应阻止客户端自己摘要。
+	if len(text) != len(blocks) {
+		p.Native = "range"
+		return p, ""
+	}
+	m = m[:len(m)-1]
 	if pruned := prunedHistory(m); pruned != nil {
 		p.Prefix = dshPrefixDigest(m)
 		p.Pruned = dshPrefixDigest(pruned)
@@ -107,7 +129,8 @@ func Analyze(body []byte, percent, maxKiB int) (*Plan, string) {
 		}
 		if err == errBudget || p.Retained+size > p.Budget {
 			if p.Cut == len(m) {
-				return nil, "budget"
+				p.Native = "budget"
+				return p, ""
 			}
 			break
 		}
@@ -115,7 +138,8 @@ func Analyze(body []byte, percent, maxKiB int) (*Plan, string) {
 		p.Cut = start
 	}
 	if p.Cut == len(m) {
-		return nil, "unsafe"
+		p.Native = "range"
+		return p, ""
 	}
 	if p.Pruned == ([32]byte{}) {
 		p.Prefix = dshPrefixDigest(m)
@@ -125,12 +149,12 @@ func Analyze(body []byte, percent, maxKiB int) (*Plan, string) {
 
 // 2026-12-22 coder(lq): 摘要指令可能与前一条 user/tool_result 合并；不认识的格式保留原请求。
 func (p *Plan) Split(body []byte) ([]byte, string) {
-	if p == nil || !gjson.ValidBytes(body) {
+	if p == nil || p.Native != "" || !gjson.ValidBytes(body) {
 		return body, ""
 	}
 	root := gjson.ParseBytes(body)
 	m := root.Get("messages").Array()
-	if !root.Get("messages").IsArray() || root.Get("model").Str != "deepseek-flash" || !root.Get("stream").Bool() || p.Cut < 2 || p.Cut >= len(m)-1 {
+	if !root.Get("messages").IsArray() || root.Get("model").Str != "deepseek-flash" || root.Get("stream").Type != gjson.True || p.Cut < 2 || p.Cut >= len(m)-1 {
 		return body, ""
 	}
 	last := m[len(m)-1]
@@ -196,15 +220,8 @@ func MatchesRetry(body []byte, last, excerpt [32]byte, enhanced bool) bool {
 		if text == "</compacted-summary>" {
 			// 2026-12-22 coder(lq): 重试时 DSH 可能在原用户消息之后补充环境提示。
 			// 仅忽略尾部的系统提醒；不能用重复出现的部分文本误认另一轮。
-			rest := blocks[i+1:]
-			for len(rest) > 1 {
-				tail := rest[len(rest)-1].Get("text").Str
-				if !strings.HasPrefix(tail, "<system-reminder>") && !strings.HasPrefix(tail, legacyRuntimeContext) {
-					break
-				}
-				rest = rest[:len(rest)-1]
-			}
-			return quote && len(rest) > 0 && userDigest(rest) == last
+			rest := withoutReminders(blocks[i+1:])
+			return quote && userBlocks(rest) && userDigest(rest) == last
 		}
 		if !quote && sha256.Sum256([]byte(strings.TrimLeft(text, "\n"))) == excerpt {
 			quote = true

@@ -90,4 +90,29 @@ describe('GroupDSHModal', () => {
     await flushPromises()
     expect(groups.saveDSHConfig).toHaveBeenCalledWith(42, { ...config, mode: 'shadow', user_ids: [23] })
   })
+
+  it('includes native fallbacks in coverage and merges version counts without losing legacy skips', async () => {
+    groups.getDSHConfig.mockResolvedValueOnce({
+      config: { ...config, mode: 'enhanced' },
+      stats: {
+        since: '2026-12-23', enhanced_large: '10', enhanced_eligible: '2',
+        enhanced_native: '5', enhanced_native_tool: '4', enhanced_native_range: '1',
+        enhanced_rc4: '2', 'enhanced_version:0.3.0-rc.4': '1',
+        'enhanced_version:0.2.0-rc.2': '6', 'enhanced_version:0.4.0': '1',
+        enhanced_skip_version: '2', enhanced_skip_active_tool: '1',
+        triggered_fallback: '5', triggered_enhanced: '2'
+      }
+    })
+    const w = await open()
+    await w.findAll('button')[2].trigger('click')
+    const cells = () => Object.fromEntries(w.findAll('dl > div').map(el => [el.get('dt').text(), el.get('dd').text()]))
+    expect(cells()).toMatchObject({
+      'admin.groups.dsh.eligible_rate': '70.0%', 'admin.groups.dsh.native_tool': '4',
+      'admin.groups.dsh.skip_version': '2', '0.3.0-rc.4': '3', '0.2.0-rc.2': '6', '0.4.0': '1'
+    })
+    await w.findAll('button[aria-pressed]')[3].trigger('click')
+    expect(w.text()).not.toContain('0.2.0-rc.2')
+    await w.findAll('button')[1].trigger('click')
+    expect(cells()).toMatchObject({ 'admin.groups.dsh.triggered_fallback': '5', 'admin.groups.dsh.triggered_enhanced': '2' })
+  })
 })

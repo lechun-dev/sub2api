@@ -73,17 +73,19 @@ func TestDSHTailReplay(t *testing.T) {
 	if version == "" {
 		version = "0.3.0-rc.4"
 	}
-	_, supported := dsh.ClientVersion("deepseek-harness/" + version + " dsh-profile/headless")
-	require.True(t, supported)
 	node, err := exec.LookPath("node")
 	require.NoError(t, err)
-	for _, mode := range []string{"unlimited", "overflow", "with_plain", "with_tail", "with_tools"} {
+	for _, mode := range []string{"unlimited", "overflow", "with_plain", "with_tail", "with_tools", "tool_boundary", "over_budget"} {
 		t.Run(mode, func(t *testing.T) {
 			enhance := strings.HasPrefix(mode, "with_")
 			threshold := 1
 			wantStages := []string{"normal", "normal", "rejected", "summary", "retry", "resumed"}
 			if mode == "with_tools" {
 				wantStages = []string{"normal", "tool", "normal", "rejected", "summary", "retry", "resumed"}
+			}
+			toolBoundary := mode == "tool_boundary"
+			if toolBoundary {
+				wantStages = []string{"normal", "normal", "tool", "rejected", "summary", "retry", "resumed"}
 			}
 			if mode == "unlimited" {
 				threshold = 0
@@ -96,11 +98,14 @@ func TestDSHTailReplay(t *testing.T) {
 			var mu sync.Mutex
 			var session string
 			var plan *dsh.Plan
-			var quoteDigest, lastDigest [32]byte
+			var quoteDigest [32]byte
 			var stages []string
 			var outgoing, afterThreshold int
 			recentQuestion := marker + strings.Repeat("abc ", 22500)
 			recentAnswer := reply + strings.Repeat("new ", 11000)
+			if mode == "over_budget" {
+				recentAnswer += strings.Repeat("more ", 30000)
+			}
 			if mode == "with_plain" {
 				recentAnswer = "plain-" + recentAnswer
 			}
@@ -134,9 +139,10 @@ func TestDSHTailReplay(t *testing.T) {
 							t.Error("unsafe excerpt or missing tool data")
 						}
 						quoteDigest = sha256.Sum256([]byte(q))
-						lastDigest = plan.Last
 					}
-					plan = nil
+					if toolBoundary && (!strings.Contains(messages, "CONTINUE-NOW") || strings.Contains(messages, "offline-tool-1") || !bytes.Equal(upstream, body)) {
+						t.Error("native compaction must summarize the prompt, excluding the active tool pair")
+					}
 					outgoing += len(upstream)
 					afterThreshold += len(upstream)
 					stages = append(stages, stage)
@@ -144,11 +150,24 @@ func TestDSHTailReplay(t *testing.T) {
 					dshReplayText(w, checkpoint, q)
 					return
 				}
+				// 2026-12-23 coder(lq): 模拟在工具返回时才跨过阈值，区别于下一次用户输入时触发。
+				if toolBoundary && len(stages) == 2 {
+					stages = append(stages, "tool")
+					dshReplayText(w, "offline-tool", "")
+					return
+				}
 				if dshRequestCompactionRequired(r.UserAgent(), service.PlatformDeepseek, compact, len(body), threshold) {
-					if enhance {
-						plan = dsh.Prepare(body, 16, 256)
-						if plan == nil {
-							t.Errorf("no eligible complete text turn: %s", gjson.GetBytes(body, "messages.#.content.#.type").Raw)
+					if enhance || toolBoundary || mode == "over_budget" {
+						wantNative := ""
+						if toolBoundary {
+							wantNative = "tool"
+						} else if mode == "over_budget" {
+							wantNative = "budget"
+						}
+						var reason string
+						plan, reason = dsh.Analyze(body, 16, 256)
+						if plan == nil || plan.Native != wantNative {
+							t.Errorf("unexpected compaction plan, want native=%q skip=%q: %s", wantNative, reason, gjson.GetBytes(body, "messages.#.content.#.type").Raw)
 							http.Error(w, "ineligible", 400)
 							return
 						}
@@ -164,15 +183,22 @@ func TestDSHTailReplay(t *testing.T) {
 					if strings.Contains(messages, "NEXT-SESSION") {
 						stage = "resumed"
 					}
-					if enhance && dsh.MatchesRetry(body, lastDigest, quoteDigest, true) != (stage == "retry") {
+					if plan != nil && !toolBoundary && dsh.MatchesRetry(body, plan.Last, quoteDigest, enhance) != (stage == "retry") {
 						t.Errorf("retry classification: %s", stage)
+					}
+					wantPrompt := 1
+					if toolBoundary {
+						wantPrompt = 0
+						if plan.MatchesToolRetry(body) != (stage == "retry") || strings.Count(messages, "offline-tool-1") != 2 {
+							t.Errorf("tool retry classification or missing pair: %s", stage)
+						}
 					}
 					want := 0
 					if enhance {
 						want = 1
 					}
 					if strings.Count(messages, recentQuestion) != want || strings.Count(messages, recentAnswer) != want ||
-						strings.Contains(messages, "OLD-HISTORY") || strings.Count(messages, "CONTINUE-NOW") != 1 ||
+						strings.Contains(messages, "OLD-HISTORY") || strings.Count(messages, "CONTINUE-NOW") != wantPrompt ||
 						strings.Count(messages, "<compacted-summary>") != 1 {
 						t.Errorf("%s: lost, duplicated or stale checkpoint content", stage)
 					}

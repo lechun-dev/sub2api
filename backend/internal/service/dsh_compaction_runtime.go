@@ -76,7 +76,11 @@ func (a *dshAttempt) count(values map[string]int64) {
 	pipe := a.store.redis.TxPipeline()
 	pipe.HSetNX(ctx, k, "since", time.Now().UTC().Format(time.RFC3339))
 	for field, n := range values {
-		pipe.HIncrBy(ctx, k, field, n)
+		if prefix, _, ok := strings.Cut(field, "_version:"); ok {
+			pipe.Eval(ctx, dshVersionCounter, []string{k}, field, prefix+"_other")
+		} else {
+			pipe.HIncrBy(ctx, k, field, n)
+		}
 	}
 	pipe.Expire(ctx, k, 30*24*time.Hour)
 	if _, err := pipe.Exec(ctx); err != nil {
@@ -136,9 +140,7 @@ func (s *OpenAIGatewayService) beginDSH(ctx context.Context, c *gin.Context, acc
 			}
 			defer func() { a.recordCoverage(cfg, values, reason, plan) }()
 		}
-		if _, ok := dsh.ClientVersion(ua); !ok {
-			reason = "version"
-		} else if model != "deepseek-flash" {
+		if model != "deepseek-flash" {
 			reason = "model"
 		}
 	}
@@ -177,6 +179,7 @@ func (s *OpenAIGatewayService) beginDSH(ctx context.Context, c *gin.Context, acc
 				return body, nil, nil
 			}
 			a.ticket.Plan = plan
+			a.ticket.Fallback = plan.Native != ""
 		}
 		a.ticket.Mode = cfg.Mode
 		a.ticket.Stats = cfg.Statistics
@@ -199,7 +202,15 @@ func (s *OpenAIGatewayService) beginDSH(ctx context.Context, c *gin.Context, acc
 			}
 			return body, nil, nil
 		}
-		a.count(map[string]int64{"triggered": 1})
+		metrics := map[string]int64{"triggered": 1}
+		if plan != nil {
+			if plan.Native != "" {
+				metrics["triggered_fallback"] = 1
+			} else {
+				metrics["triggered_enhanced"] = 1
+			}
+		}
+		a.count(metrics)
 		return body, nil, ErrDSHCompactionRequired
 	}
 	reason = "cooldown"
@@ -209,7 +220,7 @@ func (s *OpenAIGatewayService) beginDSH(ctx context.Context, c *gin.Context, acc
 	a.stats = a.stats && a.ticket.Stats
 	a.raw = raw
 	if compact && a.ticket.Summary == 0 {
-		if cfg.Mode == "enhanced" {
+		if cfg.Mode == "enhanced" && !a.ticket.Fallback {
 			trimmed, q := a.ticket.Plan.Split(body)
 			if q == "" {
 				a.count(map[string]int64{"skipped_mismatch": 1})
@@ -223,8 +234,14 @@ func (s *OpenAIGatewayService) beginDSH(ctx context.Context, c *gin.Context, acc
 		}
 		return body, a, nil
 	}
-	if !compact && a.stats && a.ticket.Summary > 0 && dsh.MatchesRetry(body, a.ticket.Last, a.ticket.Quote, cfg.Mode == "enhanced" && !a.ticket.Fallback) {
-		return body, a, nil
+	if !compact && a.stats && a.ticket.Summary > 0 {
+		if a.ticket.Plan != nil && a.ticket.Plan.Native == "tool" {
+			if a.ticket.Plan.MatchesToolRetry(body) {
+				return body, a, nil
+			}
+		} else if dsh.MatchesRetry(body, a.ticket.Last, a.ticket.Quote, cfg.Mode == "enhanced" && !a.ticket.Fallback) {
+			return body, a, nil
+		}
 	}
 	return body, nil, nil
 }
