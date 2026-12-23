@@ -14,6 +14,7 @@ func TestDSHPairedNativeFallback(t *testing.T) {
 	const calls = `{"role":"assistant","content":[{"type":"thinking","thinking":"hidden"},{"type":"tool_use","id":"a","name":"read","input":{}},{"type":"tool_use","id":"b","name":"count","input":{}}]},`
 	const results = `{"role":"user","content":[{"type":"tool_result","tool_use_id":"b","content":"out"},{"type":"tool_result","tool_use_id":"a","content":[{"type":"text","text":"data"}]}`
 	const reminder = `,{"type":"text","text":"<system-reminder>environment</system-reminder>"}`
+	const clearedContext = `,{"type":"text","text":"Current runtime context: none. Earlier runtime-context snapshots no longer apply."}`
 	body := func(prefix, tail string) []byte { return []byte(root + prefix + tail + `]}]}`) }
 	pair := calls + results
 	plan, reason := Analyze(body(history, pair), 16, 2048)
@@ -27,6 +28,10 @@ func TestDSHPairedNativeFallback(t *testing.T) {
 	require.False(t, plan.MatchesToolRetry(body(checkpoint, strings.Replace(pair, "read", "other", 1))))
 	require.False(t, plan.MatchesToolRetry(body(checkpoint, pair+`,{"type":"text","text":"another user request"}`)))
 	require.False(t, plan.MatchesToolRetry(body(checkpoint, strings.Replace(pair, "tool_use_id", "wrong", 1))))
+	clearedPlan, clearedReason := Analyze(body(history, pair+clearedContext), 16, 2048)
+	require.Empty(t, clearedReason)
+	require.NotNil(t, clearedPlan)
+	require.Equal(t, "tool", clearedPlan.Native)
 	returned, q := plan.Split(retry)
 	require.Same(t, &retry[0], &returned[0])
 	require.Empty(t, q)
@@ -50,6 +55,51 @@ func TestDSHPairedNativeFallback(t *testing.T) {
 	require.Empty(t, reason)
 	require.True(t, p.MatchesToolRetry(body(checkpoint, strings.Replace(pair, "data", pruned, 1))))
 	require.False(t, p.MatchesToolRetry(body(checkpoint, strings.Replace(pair, "data", pruned+"!", 1))))
+}
+
+func TestDSHSystemMessageHistoryUsesNativeFallback(t *testing.T) {
+	const root = `{"model":"deepseek-flash","stream":true,"messages":[`
+	const system = `{"role":"system","content":[{"type":"text","text":"in-history system update"}]}`
+	messages := []string{
+		`{"role":"user","content":[{"type":"text","text":"start"}]}`,
+		system,
+		`{"role":"assistant","content":[{"type":"thinking","thinking":"hidden"},{"type":"text","text":"reply"}]}`,
+		system,
+		`{"role":"user","content":[{"type":"text","text":"next"}]}`,
+	}
+	// The final filtered message is a user text, but an in-history system
+	// message is present. It must fall back to DSH native compaction rather
+	// than being reported as active_tool or an unsafe last message.
+	p, reason := Analyze([]byte(root+strings.Join(messages, ",")+`]}`), 16, 2048)
+	require.Empty(t, reason)
+	require.NotNil(t, p)
+	require.Equal(t, "range", p.Native)
+
+	call := func(id string) string {
+		return `{"role":"assistant","content":[{"type":"tool_use","id":"` + id + `","name":"read","input":{}}]}`
+	}
+	result := func(id string) string {
+		return `{"role":"user","content":[{"type":"tool_result","tool_use_id":"` + id + `","content":[{"type":"text","text":"result"}]}]}`
+	}
+	messages = []string{
+		`{"role":"user","content":[{"type":"text","text":"start"}]}`,
+		system,
+		call("t"),
+		system,
+		result("t"),
+		system,
+		call("u"),
+		result("u"),
+	}
+	p, reason = Analyze([]byte(root+strings.Join(messages, ",")+`]}`), 16, 2048)
+	require.Empty(t, reason)
+	require.NotNil(t, p)
+	require.Equal(t, "tool", p.Native)
+	messages = append(messages, system)
+	p, reason = Analyze([]byte(root+strings.Join(messages, ",")+`]}`), 16, 2048)
+	require.Empty(t, reason)
+	require.NotNil(t, p)
+	require.Equal(t, "tool", p.Native)
 }
 
 func TestDSHNativeFallbackRequiresRecoverableHistory(t *testing.T) {

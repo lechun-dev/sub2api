@@ -11,7 +11,9 @@ func withoutReminders(blocks []gjson.Result) []gjson.Result {
 		b := blocks[len(blocks)-1]
 		text := b.Get("text").Str
 		if b.Get("type").Str != "text" || len(b.Map()) != 2 ||
-			!(strings.HasPrefix(text, "<system-reminder>") && strings.HasSuffix(strings.TrimSpace(text), "</system-reminder>") || strings.HasPrefix(text, legacyRuntimeContext)) {
+			!(strings.HasPrefix(text, "<system-reminder>") && strings.HasSuffix(strings.TrimSpace(text), "</system-reminder>") ||
+				strings.HasPrefix(text, legacyRuntimeContext) ||
+				strings.HasPrefix(text, clearedRuntimeContext)) {
 			break
 		}
 		blocks = blocks[:len(blocks)-1]
@@ -63,7 +65,7 @@ func (p *Plan) MatchesToolRetry(body []byte) bool {
 	if p == nil || p.Native != "tool" || !gjson.ValidBytes(body) {
 		return false
 	}
-	messages := gjson.GetBytes(body, "messages").Array()
+	messages := nonSystemMessages(gjson.GetBytes(body, "messages").Array())
 	if len(messages) != 3 || messages[0].Get("role").Str != "user" ||
 		!strings.Contains(messages[0].Get("content.0.text").Str, "<compacted-summary>") {
 		return false
