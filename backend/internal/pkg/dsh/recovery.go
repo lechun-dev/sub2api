@@ -21,9 +21,18 @@ func withoutReminders(blocks []gjson.Result) []gjson.Result {
 	return blocks
 }
 
-// 2026-12-23 coder(lq): 原生摘要仍需要可恢复的边界。沿整段历史检查角色、工具 ID 和结果，
-// 不把缺失、重复、跨轮结果或含图片的请求当作可降级请求。旧摘要只允许作为历史文本。
+// 严格引用校验仍检查角色、工具 ID 和结果，并拒绝协议样文本与图片。
+// 原生摘要降级使用 validatePairsLoose：结构仍严格校验，但不引用原文，
+// 因此工具输出、合并的用户通知和历史图片等合法 DSH 数据可以交给 DSH 自己摘要。
 func validatePairs(messages []gjson.Result) string {
+	return validatePairsWith(messages, pairedResults, true)
+}
+
+func validatePairsLoose(messages []gjson.Result) string {
+	return validatePairsWith(messages, pairedResultsLoose, false)
+}
+
+func validatePairsWith(messages []gjson.Result, pairs func(gjson.Result, gjson.Result, []gjson.Result) bool, strictAssistant bool) string {
 	if len(messages)%2 == 0 {
 		return "last"
 	}
@@ -37,16 +46,19 @@ func validatePairs(messages []gjson.Result) string {
 			return "invalid"
 		}
 		if blocks[0].Get("type").Str == "tool_result" {
-			if i == 0 || !pairedResults(messages[i-1], user, withoutReminders(blocks)) {
+			if i == 0 || !pairs(messages[i-1], user, withoutReminders(blocks)) {
 				return "active_tool"
 			}
 			continue
 		}
-		if i > 0 && !assistantBlocks(messages[i-1], nil, nil) {
+		if i > 0 && !assistantBlocksMode(messages[i-1], nil, nil, strictAssistant) {
 			return "unsafe"
 		}
 		for _, b := range blocks {
 			if b.Get("type").Str != "text" || len(b.Map()) != 2 || b.Get("text").Type != gjson.String {
+				if !strictAssistant && isImageBlock(b) {
+					continue
+				}
 				return "unsafe"
 			}
 		}
@@ -57,6 +69,21 @@ func validatePairs(messages []gjson.Result) string {
 func pairDigest(pair []gjson.Result) [32]byte {
 	results := withoutReminders(pair[1].Get("content").Array())
 	return dshPrefixDigest(append([]gjson.Result{pair[0]}, results...))
+}
+
+// toolResultBoundary reports whether every remaining block is a tool result.
+// Any leading results plus trailing text/image blocks represent a merged user
+// message; that continuation is not a pure tool boundary.
+func toolResultBoundary(blocks []gjson.Result) bool {
+	if len(blocks) == 0 || blocks[0].Get("type").Str != "tool_result" {
+		return false
+	}
+	for _, b := range blocks {
+		if b.Get("type").Str != "tool_result" {
+			return false
+		}
+	}
+	return true
 }
 
 // 2026-12-23 coder(lq): 工具边界的重试包含摘要、原调用、原结果三条消息。
@@ -72,7 +99,7 @@ func (p *Plan) MatchesToolRetry(body []byte) bool {
 	}
 	blocks := messages[0].Get("content").Array()
 	if len(blocks) < 2 || blocks[len(blocks)-1].Get("text").Str != "</compacted-summary>" ||
-		!pairedResults(messages[1], messages[2], withoutReminders(messages[2].Get("content").Array())) {
+		!pairedResultsLoose(messages[1], messages[2], withoutReminders(messages[2].Get("content").Array())) {
 		return false
 	}
 	digest := pairDigest(messages[1:])

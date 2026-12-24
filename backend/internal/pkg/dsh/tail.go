@@ -92,12 +92,39 @@ func Analyze(body []byte, percent, maxKiB int) (*Plan, string) {
 	if len(m) < 3 {
 		return nil, "short"
 	}
-	if reason := validatePairs(m); reason != "" {
-		return nil, reason
+	strictReason := validatePairs(m)
+	looseReason := ""
+	if strictReason != "" {
+		looseReason = validatePairsLoose(m)
+	}
+	if strictReason != "" && looseReason != "" {
+		return nil, strictReason
 	}
 	last := m[len(m)-1]
 	blocks := last.Get("content").Array()
-	if last.Get("content.0.type").Str == "tool_result" {
+	usableBlocks := withoutReminders(blocks)
+	isBoundary := toolResultBoundary(usableBlocks)
+	if strictReason != "" {
+		if isBoundary {
+			if len(m) < 5 {
+				return nil, "short"
+			}
+			pair := m[len(m)-2:]
+			p := &Plan{Native: "tool", Last: pairDigest(pair)}
+			if pruned := prunedHistory(pair); pruned != nil {
+				p.Pruned = pairDigest(pruned)
+			}
+			return p, ""
+		}
+		p := &Plan{
+			History: len(history.Raw),
+			Budget:  min(len(history.Raw)*percent/100, maxKiB<<10),
+			Last:    userDigest(usableBlocks),
+			Native:  "range",
+		}
+		return p, ""
+	}
+	if isBoundary {
 		if len(m) < 5 {
 			return nil, "short"
 		}
@@ -108,7 +135,7 @@ func Analyze(body []byte, percent, maxKiB int) (*Plan, string) {
 		}
 		return p, ""
 	}
-	text := withoutReminders(blocks)
+	text := usableBlocks
 	if !userBlocks(text) {
 		return nil, "last"
 	}

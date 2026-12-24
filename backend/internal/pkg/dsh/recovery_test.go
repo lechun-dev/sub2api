@@ -32,6 +32,21 @@ func TestDSHPairedNativeFallback(t *testing.T) {
 	require.Empty(t, clearedReason)
 	require.NotNil(t, clearedPlan)
 	require.Equal(t, "tool", clearedPlan.Native)
+	markedResult := strings.Replace(pair, `"text":"data"`, `"text":"<system-reminder>visible tool data</system-reminder>"`, 1)
+	markedPlan, markedReason := Analyze(body(history, markedResult), 16, 2048)
+	require.Empty(t, markedReason)
+	require.NotNil(t, markedPlan)
+	require.Equal(t, "tool", markedPlan.Native)
+	imageResult := strings.Replace(pair, `"text":"data"`, `"text":"data"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"AA=="}`, 1)
+	imagePlan, imageReason := Analyze(body(history, imageResult), 16, 2048)
+	require.Empty(t, imageReason)
+	require.NotNil(t, imagePlan)
+	require.Equal(t, "tool", imagePlan.Native)
+	notification := `,{"type":"text","text":"background job bash-1 finished: ok"}`
+	notificationPlan, notificationReason := Analyze(body(history, pair+notification), 16, 2048)
+	require.Empty(t, notificationReason)
+	require.NotNil(t, notificationPlan)
+	require.Equal(t, "range", notificationPlan.Native)
 	returned, q := plan.Split(retry)
 	require.Same(t, &retry[0], &returned[0])
 	require.Empty(t, q)
@@ -41,7 +56,6 @@ func TestDSHPairedNativeFallback(t *testing.T) {
 		"wrong":          strings.Replace(pair, `"tool_use_id":"a"`, `"tool_use_id":"c"`, 1),
 		"image":          strings.Replace(pair, `"type":"text","text":"data"`, `"type":"image"`, 1),
 		"duplicate call": strings.Replace(pair, `"id":"a"`, `"id":"b"`, 1),
-		"extra text":     pair + `,{"type":"text","text":"not a reminder"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			p, reason := Analyze(body(history, bad), 16, 2048)
@@ -55,6 +69,19 @@ func TestDSHPairedNativeFallback(t *testing.T) {
 	require.Empty(t, reason)
 	require.True(t, p.MatchesToolRetry(body(checkpoint, strings.Replace(pair, "data", pruned, 1))))
 	require.False(t, p.MatchesToolRetry(body(checkpoint, strings.Replace(pair, "data", pruned+"!", 1))))
+}
+
+func TestDSHHistoricalImageUsesNativeFallback(t *testing.T) {
+	const root = `{"model":"deepseek-flash","stream":true,"messages":[`
+	messages := []string{
+		`{"role":"user","content":[{"type":"text","text":"look"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"AA=="}}]}`,
+		`{"role":"assistant","content":[{"type":"text","text":"ready"}]}`,
+		`{"role":"user","content":[{"type":"text","text":"next"}]}`,
+	}
+	p, reason := Analyze([]byte(root+strings.Join(messages, ",")+`]}`), 16, 2048)
+	require.Empty(t, reason)
+	require.NotNil(t, p)
+	require.Equal(t, "range", p.Native)
 }
 
 func TestDSHSystemMessageHistoryUsesNativeFallback(t *testing.T) {

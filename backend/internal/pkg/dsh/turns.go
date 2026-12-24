@@ -14,7 +14,7 @@ import (
 // 2026-12-22 coder(lq): 普通代码里的 < 不是边界。只拒绝协议控制标记；序列化引用时
 // 保持 JSON 的 HTML 转义，历史里的标签不能闭合外层 checkpoint。
 func visibleText(b gjson.Result) bool {
-	if b.Get("type").Str != "text" || len(b.Map()) != 2 || b.Get("text").Type != gjson.String {
+	if !isTextBlock(b) {
 		return false
 	}
 	s := b.Get("text").Str
@@ -24,6 +24,31 @@ func visibleText(b gjson.Result) bool {
 		}
 	}
 	return true
+}
+
+// isTextBlock is the structural text-block check used for tool output data.
+// Tool results may legitimately contain protocol-looking strings (for example
+// when reading source or documentation). They are not control messages and
+// are JSON-escaped when quoted, so marker strings must not invalidate a tool
+// pair and permanently block the whole session from compaction.
+func isTextBlock(b gjson.Result) bool {
+	return b.Get("type").Str == "text" && len(b.Map()) == 2 && b.Get("text").Type == gjson.String
+}
+
+func isImageBlock(b gjson.Result) bool {
+	if b.Get("type").Str != "image" {
+		return false
+	}
+	if source := b.Get("source"); source.IsObject() {
+		switch source.Get("type").Str {
+		case "base64":
+			return source.Get("media_type").Type == gjson.String && source.Get("data").Type == gjson.String
+		case "file":
+			return source.Get("file_id").Type == gjson.String
+		}
+	}
+	// An un-serialized DSH surface attachment is also a valid image marker.
+	return b.Get("attachment.attachmentId").Type == gjson.String
 }
 
 func userText(m gjson.Result) bool {
@@ -62,6 +87,10 @@ func turnStart(m []gjson.Result, end int) int {
 }
 
 func assistantBlocks(m gjson.Result, calls map[string]bool, out *[]json.RawMessage) bool {
+	return assistantBlocksMode(m, calls, out, true)
+}
+
+func assistantBlocksMode(m gjson.Result, calls map[string]bool, out *[]json.RawMessage, strictText bool) bool {
 	if m.Get("role").Str != "assistant" || len(m.Map()) != 2 || !m.Get("content").IsArray() {
 		return false
 	}
@@ -71,7 +100,11 @@ func assistantBlocks(m gjson.Result, calls map[string]bool, out *[]json.RawMessa
 		case "thinking", "redacted_thinking":
 			continue
 		case "text":
-			if !visibleText(b) {
+			if strictText {
+				if !visibleText(b) {
+					return false
+				}
+			} else if !isTextBlock(b) {
 				return false
 			}
 			hasText = hasText || strings.TrimSpace(b.Get("text").Str) != ""
@@ -99,16 +132,48 @@ func toolPair(assistant, result gjson.Result) bool {
 }
 
 func pairedResults(assistant, result gjson.Result, blocks []gjson.Result) bool {
+	return pairedResultsMode(assistant, result, blocks, true)
+}
+
+// pairedResultsLoose still enforces exact tool IDs and result shape, but
+// accepts valid text/image blocks and protocol-looking text in data blocks.
+// Native fallback never quotes the result, so those strings are inert data.
+func pairedResultsLoose(assistant, result gjson.Result, blocks []gjson.Result) bool {
+	return pairedResultsMode(assistant, result, blocks, false)
+}
+
+func pairedResultsMode(assistant, result gjson.Result, blocks []gjson.Result, strictText bool) bool {
 	pending := map[string]bool{}
-	if !assistantBlocks(assistant, pending, nil) || result.Get("role").Str != "user" ||
+	if !assistantBlocksMode(assistant, pending, nil, strictText) || result.Get("role").Str != "user" ||
 		len(result.Map()) != 2 || !result.Get("content").IsArray() {
 		return false
 	}
+	sawToolResult := false
+	sawTrailingText := false
 	for _, b := range blocks {
+		if b.Get("type").Str == "text" {
+			// DSH's serializer merges a user message injected after a tool result
+			// (for example a background-job completion notice) into that same
+			// user content array. Such text is valid only after the result
+			// blocks and only in loose/native validation; it is never quoted.
+			if strictText || !sawToolResult || !isTextBlock(b) {
+				return false
+			}
+			sawTrailingText = true
+			continue
+		}
+		if !strictText && sawToolResult && isImageBlock(b) {
+			sawTrailingText = true
+			continue
+		}
+		if sawTrailingText {
+			return false
+		}
 		id := b.Get("tool_use_id").Str
 		if b.Get("type").Str != "tool_result" || !pending[id] {
 			return false
 		}
+		sawToolResult = true
 		delete(pending, id)
 		fields := len(b.Map())
 		if v := b.Get("is_error"); v.Exists() {
@@ -123,7 +188,11 @@ func pairedResults(assistant, result gjson.Result, blocks []gjson.Result) bool {
 		content := b.Get("content")
 		if content.IsArray() {
 			for _, part := range content.Array() {
-				if !visibleText(part) {
+				if strictText {
+					if !visibleText(part) {
+						return false
+					}
+				} else if !isTextBlock(part) && !isImageBlock(part) {
 					return false
 				}
 			}
