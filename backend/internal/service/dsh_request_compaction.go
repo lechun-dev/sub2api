@@ -13,13 +13,14 @@ import (
 )
 
 type DSHConfig struct {
-	Mode          string  `json:"mode"`
-	ThresholdMB   int     `json:"threshold_mb"`
-	RetainPercent int     `json:"retain_percent"`
-	MaxRetainKB   int     `json:"max_retain_kb"`
-	AllUsers      bool    `json:"all_users"`
-	UserIDs       []int64 `json:"user_ids"`
-	Statistics    bool    `json:"statistics"`
+	Mode            string  `json:"mode"`
+	ThresholdMB     int     `json:"threshold_mb"`
+	RetainPercent   int     `json:"retain_percent"`
+	MaxRetainKB     int     `json:"max_retain_kb"`
+	MaxOutputTokens int     `json:"max_output_tokens"`
+	AllUsers        bool    `json:"all_users"`
+	UserIDs         []int64 `json:"user_ids"`
+	Statistics      bool    `json:"statistics"`
 }
 
 func DefaultDSHConfig() DSHConfig {
@@ -32,6 +33,9 @@ func (d DSHConfig) Validate() error {
 		!slices.Contains([]int{10, 16, 20, 25}, d.RetainPercent) ||
 		!slices.Contains([]int{256, 512, 1024, 2048}, d.MaxRetainKB) {
 		return errors.New("DSH 压缩策略、阈值或保留量无效")
+	}
+	if d.MaxOutputTokens < 0 || d.MaxOutputTokens > 1_000_000 {
+		return errors.New("DSH 最大输出 Token 无效")
 	}
 	if d.Mode == "shadow" && !d.Statistics {
 		return errors.New("仅观察模式需要启用统计")
@@ -119,6 +123,17 @@ func (s *SettingService) GetDSHConfig(ctx context.Context, id int64) (DSHConfig,
 		return DSHConfig{}, err
 	}
 	return s.dshConfig(ctx, id, true)
+}
+
+func (s *SettingService) dshMaxOutputTokens(ctx context.Context, id int64) int {
+	if s == nil || id <= 0 {
+		return 0
+	}
+	d, err := s.dshConfig(ctx, id, false)
+	if err != nil {
+		return 0
+	}
+	return d.MaxOutputTokens
 }
 
 func (s *SettingService) SetDSHConfig(ctx context.Context, id int64, d DSHConfig) error {

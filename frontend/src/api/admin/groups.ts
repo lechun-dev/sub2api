@@ -475,6 +475,7 @@ export interface DSHConfig {
   threshold_mb: number
   retain_percent: number
   max_retain_kb: number
+  max_output_tokens: number
   all_users: boolean
   user_ids: number[]
   statistics: boolean

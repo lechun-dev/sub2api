@@ -65,9 +65,27 @@ func TestDSHGroupPolicy(t *testing.T) {
 	d.ThresholdMB = 1
 	require.Error(t, d.Validate())
 	d.ThresholdMB = 10
+	d.MaxOutputTokens = -1
+	require.Error(t, d.Validate())
+	d.MaxOutputTokens = 1_000_001
+	require.Error(t, d.Validate())
+	d.MaxOutputTokens = 16384
+	require.NoError(t, d.Validate())
+	d.ThresholdMB = 10
 	d.RetainPercent = 30
 	require.Error(t, d.Validate())
 	d.RetainPercent = 25
 	d.MaxRetainKB = 8192
 	require.Error(t, d.Validate())
+}
+
+func TestDSHMaxOutputTokensWorksWhenCompactionIsOff(t *testing.T) {
+	ctx := context.Background()
+	s := newDSHSettings()
+	d := DefaultDSHConfig()
+	require.Equal(t, 0, s.dshMaxOutputTokens(ctx, 1))
+	d.MaxOutputTokens = 16384
+	require.NoError(t, s.SetDSHConfig(ctx, 1, d))
+	require.Equal(t, 16384, s.dshMaxOutputTokens(ctx, 1))
+	require.Equal(t, 0, s.dshMaxOutputTokens(ctx, 2))
 }

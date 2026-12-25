@@ -11,6 +11,7 @@ enableAutoUnmount(afterEach)
 
 const config = {
   mode: 'off', threshold_mb: 8, retain_percent: 16, max_retain_kb: 1024,
+  max_output_tokens: 0,
   all_users: false, user_ids: [], statistics: true
 }
 

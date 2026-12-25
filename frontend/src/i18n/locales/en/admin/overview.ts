@@ -860,6 +860,8 @@ export default {
         threshold: 'Request body above',
         ratio: 'Quote budget (bytes)',
         cap: 'Maximum retained text',
+        maxOutputTokens: 'Max output tokens',
+        maxOutputTokensHint: '0 disables the cap. Lowers an existing max_tokens on DeepSeek native Messages requests only. A lowered ceiling can truncate replies or tool calls; DSH summary requests are exempt.',
         budget: 'The smaller of the messages byte share and the cap, not a token ratio. Oversized exchanges use native summaries. Unpaired or missing tool results pass through.',
         scope: 'Rollout',
         selected: 'Selected users',

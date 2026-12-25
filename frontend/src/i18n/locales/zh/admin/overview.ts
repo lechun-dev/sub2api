@@ -857,6 +857,8 @@ export default {
         threshold: '请求体超过',
         ratio: '近期引用预算（字节）',
         cap: '原文保留上限',
+        maxOutputTokens: '最大输出 Token',
+        maxOutputTokensHint: '0 表示不限制。仅降低 DeepSeek 原生 Messages 请求中的 max_tokens；命中上限会截断回复或工具调用，DSH 摘要请求不受影响。',
         budget: '按 messages 字节比例和上限取较小值，不是 Token 比例。整轮超过预算时转原生摘要；工具结果缺失或无法配对时放行。',
         scope: '适用范围',
         selected: '指定用户',

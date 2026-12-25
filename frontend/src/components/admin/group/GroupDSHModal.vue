@@ -25,6 +25,13 @@
             {{ label(config.mode + 'Hint') }}
           </p>
         </div>
+        <div class="border-t border-gray-200 pt-4 dark:border-dark-600">
+          <label class="block max-w-xs font-medium">{{ label('maxOutputTokens') }}
+            <input v-model.number="config.max_output_tokens" type="number" min="0" max="262144" step="1024"
+              class="input mt-1.5 w-full" />
+          </label>
+          <p class="mt-2 text-xs leading-5 text-gray-500 dark:text-gray-400">{{ label('maxOutputTokensHint') }}</p>
+        </div>
         <template v-if="config.mode !== 'off'">
           <div>
             <div class="grid gap-4 sm:grid-cols-3">
