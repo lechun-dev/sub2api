@@ -26,6 +26,10 @@ workflow:
 verify:backend:
   stage: verify
   image: golang:1.27.5
+  resource_group: sub2api-verify-backend
+  timeout: 45 minutes
+  variables:
+    GOMAXPROCS: "2"
   before_script:
     - bash .github/scripts/check-conversation-archive.sh
   cache:
@@ -35,8 +39,8 @@ verify:backend:
       - .cache/go-build
   script:
     - cd backend
-    - go build ./...
-    - go test -tags=unit ./internal/... ./migrations
+    - go build -p 2 ./...
+    - go test -p 2 -tags=unit ./internal/... ./migrations
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_COMMIT_BRANCH'
