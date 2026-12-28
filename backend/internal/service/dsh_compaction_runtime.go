@@ -175,6 +175,9 @@ func (s *OpenAIGatewayService) beginDSH(ctx context.Context, c *gin.Context, acc
 		if cfg.Mode == "enhanced" {
 			plan, reason = dsh.Analyze(body, cfg.RetainPercent, cfg.MaxRetainKB)
 			if plan == nil {
+				if reason == "active_tool" {
+					a.count(map[string]int64{"active_tool_reason_" + dsh.ExplainActiveTool(body): 1})
+				}
 				a.count(map[string]int64{"skipped_unsafe": 1})
 				return body, nil, nil
 			}
