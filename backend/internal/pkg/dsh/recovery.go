@@ -51,7 +51,8 @@ func validatePairsWith(messages []gjson.Result, pairs func(gjson.Result, gjson.R
 			}
 			continue
 		}
-		if i > 0 && !assistantBlocksMode(messages[i-1], nil, nil, strictAssistant) {
+		if i > 0 && !assistantBlocksMode(messages[i-1], nil, nil, strictAssistant) &&
+			(strictAssistant || !assistantThinkingOnlyHistory(messages[i-1])) {
 			return "unsafe"
 		}
 		for _, b := range blocks {

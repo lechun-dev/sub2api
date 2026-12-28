@@ -98,7 +98,7 @@ func Analyze(body []byte, percent, maxKiB int) (*Plan, string) {
 		looseReason = validatePairsLoose(m)
 	}
 	if strictReason != "" && looseReason != "" {
-		return nil, strictReason
+		return nil, looseReason
 	}
 	last := m[len(m)-1]
 	blocks := last.Get("content").Array()

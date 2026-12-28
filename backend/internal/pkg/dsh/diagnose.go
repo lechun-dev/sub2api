@@ -38,6 +38,65 @@ func ExplainActiveTool(body []byte) string {
 	return ""
 }
 
+// ExplainLoose returns a bounded, content-free code for the first failure of
+// the loose native-fallback validator. Diagnostic only.
+func ExplainLoose(body []byte) string {
+	if !gjson.ValidBytes(body) {
+		return "invalid_json"
+	}
+	messages := nonSystemMessages(gjson.GetBytes(body, "messages").Array())
+	if len(messages) == 0 {
+		return "empty_messages"
+	}
+	if len(messages)%2 == 0 {
+		return "even_messages"
+	}
+	for i := 0; i < len(messages); i += 2 {
+		msg := messages[i]
+		if msg.Get("role").Str != "user" || len(msg.Map()) != 2 || !msg.Get("content").IsArray() {
+			return "user_message_shape"
+		}
+		blocks := msg.Get("content").Array()
+		if len(blocks) == 0 {
+			return "empty_user_content"
+		}
+		if blocks[0].Get("type").Str == "tool_result" {
+			if i == 0 {
+				return "orphan_tool_result"
+			}
+			if detail := pairedResultsLooseDetail(messages[i-1], msg, withoutReminders(blocks)); detail != "" {
+				return detail
+			}
+			continue
+		}
+		if i > 0 && !assistantBlocksMode(messages[i-1], nil, nil, false) {
+			if assistantThinkingOnlyHistory(messages[i-1]) {
+				return "assistant_thinking_only"
+			}
+			if detail := assistantValidationDetail(messages[i-1], map[string]bool{}); detail != "" {
+				return detail
+			}
+			return "assistant_invalid"
+		}
+		for _, b := range blocks {
+			if b.Get("type").Str == "text" && len(b.Map()) == 2 && b.Get("text").Type == gjson.String {
+				continue
+			}
+			if isImageBlock(b) {
+				continue
+			}
+			if b.Get("type").Str == "text" {
+				return "user_text_shape"
+			}
+			if b.Get("type").Str == "image" {
+				return "user_image_shape"
+			}
+			return "user_block_other"
+		}
+	}
+	return ""
+}
+
 func pairedResultsLooseDetail(assistant, result gjson.Result, blocks []gjson.Result) string {
 	pending := map[string]bool{}
 	if !assistantBlocksMode(assistant, pending, nil, false) {

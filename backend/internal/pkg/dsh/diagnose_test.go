@@ -17,3 +17,10 @@ func TestExplainActiveTool(t *testing.T) {
 	resultFields := head + `{"role":"user","content":[{"type":"tool_result","tool_use_id":"a","content":"ok","cache_control":{}}]}]}`
 	require.Equal(t, "result_fields", ExplainActiveTool([]byte(resultFields)))
 }
+
+func TestExplainLoose(t *testing.T) {
+	const body = `{"messages":[{"role":"user","content":[{"type":"text","text":"q"}]},` +
+		`{"role":"assistant","content":[{"type":"text","text":""}]},` +
+		`{"role":"user","content":[{"type":"text","text":"next"}]}]}`
+	require.NotEmpty(t, ExplainLoose([]byte(body)))
+}

@@ -127,6 +127,28 @@ func assistantBlocksMode(m gjson.Result, calls map[string]bool, out *[]json.RawM
 	return hasText
 }
 
+// assistantThinkingOnlyHistory recognizes a DSH assistant step that ended
+// after reasoning without a visible text or tool-call block (for example when
+// the provider stopped at max_tokens during thinking). Loose native fallback
+// may accept it as preceding history because it never quotes this message.
+func assistantThinkingOnlyHistory(m gjson.Result) bool {
+	if m.Get("role").Str != "assistant" || len(m.Map()) != 2 || !m.Get("content").IsArray() {
+		return false
+	}
+	blocks := m.Get("content").Array()
+	if len(blocks) == 0 {
+		return false
+	}
+	for _, b := range blocks {
+		switch b.Get("type").Str {
+		case "thinking", "redacted_thinking":
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 func toolPair(assistant, result gjson.Result) bool {
 	return pairedResults(assistant, result, result.Get("content").Array())
 }

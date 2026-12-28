@@ -71,6 +71,33 @@ func TestDSHPairedNativeFallback(t *testing.T) {
 	require.False(t, p.MatchesToolRetry(body(checkpoint, strings.Replace(pair, "data", pruned+"!", 1))))
 }
 
+func TestDSHThinkingOnlyAssistantLooseFallback(t *testing.T) {
+	const root = `{"model":"deepseek-flash","stream":true,"messages":[`
+	const history = `{"role":"user","content":[{"type":"text","text":"start"}]},` +
+		`{"role":"assistant","content":[{"type":"text","text":"ready"}]},` +
+		`{"role":"user","content":[{"type":"text","text":"task"}]},` +
+		`{"role":"assistant","content":[{"type":"thinking","thinking":"hidden"},{"type":"tool_use","id":"a","name":"read","input":{}}]},` +
+		`{"role":"user","content":[{"type":"tool_result","tool_use_id":"a","content":"ok"}]},` +
+		`{"role":"assistant","content":[{"type":"thinking","thinking":"truncated reasoning only"}]},` +
+		`{"role":"user","content":[{"type":"text","text":"next"}]}]}`
+	plan, reason := Analyze([]byte(root+history), 16, 2048)
+	require.Empty(t, reason)
+	require.NotNil(t, plan)
+	require.Equal(t, "range", plan.Native)
+}
+
+func TestDSHLooseFailureReasonIsReported(t *testing.T) {
+	const body = `{"model":"deepseek-flash","stream":true,"messages":[` +
+		`{"role":"user","content":[{"type":"text","text":"start"}]},` +
+		`{"role":"assistant","content":[{"type":"thinking","thinking":"hidden"},{"type":"tool_use","id":"a","name":"read","input":{}}]},` +
+		`{"role":"user","content":[{"type":"tool_result","tool_use_id":"a","content":[{"type":"text","text":"<system-reminder>env</system-reminder>"}]}]},` +
+		`{"role":"assistant","content":[{"type":"text","text":""}]},` +
+		`{"role":"user","content":[{"type":"text","text":"next"}]}]}`
+	plan, reason := Analyze([]byte(body), 16, 2048)
+	require.Nil(t, plan)
+	require.Equal(t, "unsafe", reason)
+}
+
 func TestDSHHistoricalImageUsesNativeFallback(t *testing.T) {
 	const root = `{"model":"deepseek-flash","stream":true,"messages":[`
 	messages := []string{

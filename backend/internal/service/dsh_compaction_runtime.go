@@ -178,6 +178,9 @@ func (s *OpenAIGatewayService) beginDSH(ctx context.Context, c *gin.Context, acc
 				if reason == "active_tool" {
 					a.count(map[string]int64{"active_tool_reason_" + dsh.ExplainActiveTool(body): 1})
 				}
+				if reason == "unsafe" {
+					a.count(map[string]int64{"unsafe_reason_" + dsh.ExplainLoose(body): 1})
+				}
 				a.count(map[string]int64{"skipped_unsafe": 1})
 				return body, nil, nil
 			}
