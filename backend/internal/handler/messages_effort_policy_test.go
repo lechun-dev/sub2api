@@ -68,6 +68,27 @@ func TestMessagesEffortPolicyBinding(t *testing.T) {
 	}
 }
 
+func TestDeepSeekMessagesReasoningEffortPolicy(t *testing.T) {
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest("POST", "/v1/messages", nil)
+	apiKey := &service.APIKey{Group: &service.Group{
+		Platform:                    service.PlatformDeepseek,
+		MaxReasoningEffort:          "high",
+		MaxReasoningEffortOverLimit: service.ReasoningEffortOverLimitDowngrade,
+	}}
+	body := []byte(`{"model":"deepseek-flash","output_config":{"effort":"max"}}`)
+	got, changed, err := applyAnthropicReasoningEffortPolicyForRequest(c, apiKey, body)
+	require.NoError(t, err)
+	require.True(t, changed)
+	require.Equal(t, "high", gjson.GetBytes(got, "output_config.effort").String())
+
+	body = []byte(`{"model":"deepseek-flash","output_config":{"effort":"high"}}`)
+	got, changed, err = applyAnthropicReasoningEffortPolicyForRequest(c, apiKey, body)
+	require.NoError(t, err)
+	require.False(t, changed)
+	require.Equal(t, "high", gjson.GetBytes(got, "output_config.effort").String())
+}
+
 func TestMessagesEffortPolicyBindingCNTargetsOmitted(t *testing.T) {
 	for _, target := range []string{service.PlatformKimi, service.PlatformZhipu, service.PlatformDeepseek, service.PlatformMiniMax} {
 		for _, platform := range []string{target, service.PlatformComposite, service.PlatformOpenAI} {

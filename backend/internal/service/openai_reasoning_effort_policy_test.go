@@ -282,6 +282,29 @@ func TestNormalizeReasoningEffortMappings(t *testing.T) {
 	})
 }
 
+func TestDeepSeekReasoningEffortPolicy(t *testing.T) {
+	got, err := NormalizeReasoningEffortMappings(PlatformDeepseek, []ReasoningEffortMapping{{From: " MAX ", To: " high "}})
+	require.NoError(t, err)
+	require.Equal(t, []ReasoningEffortMapping{{From: "max", To: "high"}}, got)
+
+	ceiling, err := normalizeMaxReasoningEffortForPlatform(PlatformDeepseek, " high ")
+	require.NoError(t, err)
+	require.Equal(t, "high", ceiling)
+	_, err = normalizeMaxReasoningEffortForPlatform(PlatformDeepseek, "medium")
+	require.Error(t, err)
+
+	body := []byte(`{"model":"deepseek-flash","output_config":{"effort":"max"}}`)
+	gotBody, changed, err := ApplyReasoningEffortPolicy(body, "high", nil, ReasoningEffortOverLimitDowngrade)
+	require.NoError(t, err)
+	require.True(t, changed)
+	require.Equal(t, "high", gjson.GetBytes(gotBody, "output_config.effort").String())
+
+	gotBody, changed, err = ApplyReasoningEffortPolicy(body, "", []ReasoningEffortMapping{{From: "max", To: "high"}}, "")
+	require.NoError(t, err)
+	require.True(t, changed)
+	require.Equal(t, "high", gjson.GetBytes(gotBody, "output_config.effort").String())
+}
+
 func TestNormalizeMaxReasoningEffortForPlatform(t *testing.T) {
 	value, err := normalizeMaxReasoningEffortForPlatform(PlatformOpenAI, "max")
 	require.NoError(t, err)

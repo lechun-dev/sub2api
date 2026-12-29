@@ -29,6 +29,7 @@ const (
 
 var openAIReasoningEffortValues = []string{"minimal", "low", "medium", "high", "xhigh", "max"}
 var anthropicReasoningEffortValues = []string{"low", "medium", "high", "xhigh", "max"}
+var deepseekReasoningEffortValues = []string{"low", "high", "max"}
 
 func normalizeReasoningEffortMappingSource(raw string) string {
 	if strings.EqualFold(strings.TrimSpace(raw), "none") {
@@ -146,6 +147,8 @@ func reasoningEffortValuesForPlatform(platform string) []string {
 		return openAIReasoningEffortValues
 	case PlatformAnthropic:
 		return anthropicReasoningEffortValues
+	case PlatformDeepseek:
+		return deepseekReasoningEffortValues
 	default:
 		return nil
 	}
@@ -159,10 +162,11 @@ func normalizeMaxReasoningEffortForPlatform(platform, raw string) (string, error
 	allowedValues := reasoningEffortValuesForPlatform(platform)
 	if len(allowedValues) == 0 {
 		return "", fmt.Errorf(
-			"reasoning effort policy is only supported for platforms %q, %q, and %q",
+			"reasoning effort policy is only supported for platforms %q, %q, %q, and %q",
 			PlatformAnthropic,
 			PlatformOpenAI,
 			PlatformComposite,
+			PlatformDeepseek,
 		)
 	}
 
@@ -208,10 +212,11 @@ func normalizeMaxReasoningEffortOverLimitForPlatform(platform, raw string) (stri
 	}
 	if len(reasoningEffortValuesForPlatform(platform)) == 0 {
 		return "", fmt.Errorf(
-			"reasoning effort policy is only supported for platforms %q, %q, and %q",
+			"reasoning effort policy is only supported for platforms %q, %q, %q, and %q",
 			PlatformAnthropic,
 			PlatformOpenAI,
 			PlatformComposite,
+			PlatformDeepseek,
 		)
 	}
 	return value, nil
@@ -507,7 +512,8 @@ func sanitizeGroupReasoningEffortPolicy(group *Group) {
 	if mappingsErr != nil {
 		mappings = []ReasoningEffortMapping{}
 	}
-	if overLimit == "" || (group.Platform != PlatformAnthropic && group.Platform != PlatformOpenAI && group.Platform != PlatformComposite) {
+	if overLimit == "" || (group.Platform != PlatformAnthropic && group.Platform != PlatformOpenAI &&
+		group.Platform != PlatformComposite && group.Platform != PlatformDeepseek) {
 		overLimit = ReasoningEffortOverLimitDowngrade
 	}
 	group.MaxReasoningEffort = maxEffort

@@ -60,6 +60,23 @@ describe("groupsReasoningEffort", () => {
     ).toEqual(["low", "medium", "high", "xhigh", "max", reasoningEffortMappingDeny]);
     expect(supportsReasoningEffortPolicyPlatform("anthropic")).toBe(true);
 
+    expect(
+      reasoningEffortOptionsForPlatform("deepseek").map(
+        (option) => option.value,
+      ),
+    ).toEqual(["low", "high", "max"]);
+    expect(
+      reasoningEffortSourceOptionsForPlatform("deepseek").map(
+        (option) => option.value,
+      ),
+    ).toEqual(["none", "low", "high", "max"]);
+    expect(
+      reasoningEffortTargetOptionsForPlatform("deepseek").map(
+        (option) => option.value,
+      ),
+    ).toEqual(["low", "high", "max", reasoningEffortMappingDeny]);
+    expect(supportsReasoningEffortPolicyPlatform("deepseek")).toBe(true);
+
     for (const platform of ["gemini", "antigravity", "grok"] as const) {
       expect(reasoningEffortOptionsForPlatform(platform)).toEqual([]);
       expect(reasoningEffortSourceOptionsForPlatform(platform)).toEqual([]);

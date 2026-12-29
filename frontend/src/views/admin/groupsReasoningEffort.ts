@@ -12,11 +12,6 @@ const openAIReasoningEffortValues = [
   "xhigh",
   "max",
 ] as const;
-const openAIReasoningEffortSourceValues = [
-  "none",
-  ...openAIReasoningEffortValues,
-] as const;
-
 const anthropicReasoningEffortValues = [
   "low",
   "medium",
@@ -24,6 +19,7 @@ const anthropicReasoningEffortValues = [
   "xhigh",
   "max",
 ] as const;
+const deepseekReasoningEffortValues = ["low", "high", "max"] as const;
 
 const reasoningEffortMatchTypes: readonly ReasoningEffortMatchType[] = [
   "exact",
@@ -40,6 +36,8 @@ const reasoningEffortValuesForPlatform = (
 ): readonly string[] =>
   platform === "anthropic"
     ? anthropicReasoningEffortValues
+    : platform === "deepseek"
+      ? deepseekReasoningEffortValues
     : supportsReasoningEffortPolicyPlatform(platform)
       ? openAIReasoningEffortValues
       : [];
@@ -47,7 +45,12 @@ const reasoningEffortValuesForPlatform = (
 export function supportsReasoningEffortPolicyPlatform(
   platform: GroupPlatform,
 ): boolean {
-  return platform === "anthropic" || platform === "openai" || platform === "composite";
+  return (
+    platform === "anthropic" ||
+    platform === "openai" ||
+    platform === "composite" ||
+    platform === "deepseek"
+  );
 }
 
 export function reasoningEffortOptionsForPlatform(platform: GroupPlatform) {
@@ -60,10 +63,10 @@ export function reasoningEffortOptionsForPlatform(platform: GroupPlatform) {
 export function reasoningEffortSourceOptionsForPlatform(
   platform: GroupPlatform,
 ) {
-  return (supportsReasoningEffortPolicyPlatform(platform)
-    ? openAIReasoningEffortSourceValues
-    : []
-  ).map((value) => ({ value, label: value }));
+  if (!supportsReasoningEffortPolicyPlatform(platform)) return [];
+  return ["none", ...reasoningEffortValuesForPlatform(platform)].map(
+    (value) => ({ value, label: value }),
+  );
 }
 
 export function reasoningEffortTargetOptionsForPlatform(
