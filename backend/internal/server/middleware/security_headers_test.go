@@ -386,6 +386,8 @@ func TestEnhanceCSPPolicy(t *testing.T) {
 			assert.Equal(t, 1, countDirectiveValue(config.DefaultCSPPolicy, required.directive, required.value),
 				"DefaultCSPPolicy 缺少 %s %s", required.directive, required.value)
 		}
+		assert.Equal(t, 1, countDirectiveValue(config.DefaultCSPPolicy, "media-src", "'self'"))
+		assert.Equal(t, 1, countDirectiveValue(config.DefaultCSPPolicy, "media-src", "blob:"))
 	})
 
 	t.Run("handles_policy_without_script_src", func(t *testing.T) {

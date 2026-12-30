@@ -282,6 +282,21 @@ const DashboardIcon = {
     )
 }
 
+const VideoIcon = {
+  render: () =>
+    h(
+      'svg',
+      { fill: 'none', viewBox: '0 0 24 24', stroke: 'currentColor', 'stroke-width': '1.5' },
+      [
+        h('path', {
+          'stroke-linecap': 'round',
+          'stroke-linejoin': 'round',
+          d: 'm15.75 10.5 4.72-2.36A.75.75 0 0121 8.79v6.42a.75.75 0 01-1.03.7l-4.72-2.36m-9-6.3h7.5A2.25 2.25 0 0116.5 9.5v5a2.25 2.25 0 01-2.25 2.25h-7.5A2.25 2.25 0 014.5 14.5v-5A2.25 2.25 0 016.75 7.25z'
+        })
+      ]
+    )
+}
+
 const KeyIcon = {
   render: () =>
     h(
@@ -795,6 +810,7 @@ const adminNavItems = computed((): NavItem[] => {
     { path: '/admin/users', label: t('nav.users'), icon: UsersIcon, hideInSimpleMode: true },
     { path: '/admin/key-issuance', label: t('nav.keyIssuance'), icon: KeyIcon, hideInSimpleMode: true },
     { path: '/admin/groups', label: t('nav.groups'), icon: FolderIcon },
+    { path: '/admin/openrouter-video', label: t('nav.openRouterVideo'), icon: VideoIcon },
     {
       path: '/admin/channels',
       label: t('nav.channelManagement'),

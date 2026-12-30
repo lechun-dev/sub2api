@@ -9,6 +9,7 @@ import audit from './audit'
 import promptAudit from './promptAudit'
 import plugins from './plugins'
 import keyIssuance from './keyIssuance'
+import openRouterVideo from './openRouterVideo'
 
 export default {
   ...clientAccess,
@@ -22,4 +23,5 @@ export default {
   ...promptAudit,
   ...plugins,
   ...keyIssuance,
+  ...openRouterVideo,
 }

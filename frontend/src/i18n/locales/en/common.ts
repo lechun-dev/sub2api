@@ -178,6 +178,7 @@ export default {
     users: 'Users',
     keyIssuance: 'API Key Issuance',
     groups: 'Groups',
+    openRouterVideo: 'OpenRouter Video',
     channels: 'Channels',
     availableChannels: 'Available Channels',
     modelPlaza: 'Model Plaza',

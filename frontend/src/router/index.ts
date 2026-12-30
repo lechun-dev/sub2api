@@ -504,6 +504,18 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/admin/openrouter-video',
+    name: 'AdminOpenRouterVideo',
+    component: () => import('@/views/admin/OpenRouterVideoView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: 'OpenRouter Video',
+      titleKey: 'admin.openRouterVideo.title',
+      descriptionKey: 'admin.openRouterVideo.description'
+    }
+  },
+  {
     path: '/admin/channels',
     redirect: '/admin/channels/pricing'
   },

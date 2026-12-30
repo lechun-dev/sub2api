@@ -1,0 +1,400 @@
+#!/usr/bin/env python3
+"""Create and download OpenRouter videos through a sub2api gateway.
+
+The command only uses the Python standard library. All successful commands
+print JSON on stdout; progress and diagnostics go to stderr.
+
+Configuration:
+  SUB2API_BASE_URL  sub2api origin, e.g. https://sub2api.example.com
+  SUB2API_API_KEY   an API key bound to the openrouter group
+
+The key is sent only to SUB2API_BASE_URL/v1/videos; it is never logged.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+
+TERMINAL_STATUSES = {"completed", "failed", "cancelled", "expired"}
+DEFAULT_POLL_INTERVAL = 5.0
+DEFAULT_TIMEOUT = 1800.0
+
+
+class CLIError(Exception):
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+def _error_message(payload: Any) -> str:
+    if isinstance(payload, str):
+        return payload.strip()
+    if isinstance(payload, dict):
+        for value in (
+            payload.get("error"),
+            payload.get("message"),
+            payload.get("detail"),
+        ):
+            message = _error_message(value)
+            if message:
+                return message
+    return ""
+
+
+class Gateway:
+    def __init__(self, base_url: str, api_key: str, timeout: float = 60.0) -> None:
+        self.base_url = base_url.rstrip("/")
+        self.api_key = api_key
+        self.timeout = timeout
+
+    def _request(self, method: str, path: str, body: Any | None = None, timeout: float | None = None) -> urllib.request.Request:
+        url = self.base_url + path
+        data = None
+        headers = {
+            "Authorization": "Bearer " + self.api_key,
+            "Accept": "application/json",
+            "User-Agent": "sub2api-video-cli/1.0",
+        }
+        if body is not None:
+            data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        return urllib.request.Request(url, data=data, headers=headers, method=method)
+
+    def json_request(self, method: str, path: str, body: Any | None = None, timeout: float | None = None) -> Any:
+        request = self._request(method, path, body, timeout)
+        try:
+            with urllib.request.urlopen(request, timeout=timeout or self.timeout) as response:
+                raw = response.read()
+        except urllib.error.HTTPError as exc:
+            raw = exc.read()
+            payload: Any = raw.decode("utf-8", "replace")
+            try:
+                payload = json.loads(payload)
+            except (TypeError, ValueError):
+                pass
+            message = _error_message(payload) or f"HTTP {exc.code}"
+            raise CLIError(f"sub2api request failed (HTTP {exc.code}): {message}", status=exc.code) from None
+        except urllib.error.URLError as exc:
+            raise CLIError(f"sub2api request failed: {exc.reason}") from None
+        if not raw:
+            return {}
+        try:
+            return json.loads(raw)
+        except (TypeError, ValueError):
+            raise CLIError("sub2api returned non-JSON response") from None
+
+    def download(self, job_id: str, output: Path) -> tuple[int, str]:
+        path = f"/v1/videos/{urllib.parse.quote(job_id, safe='')}/content?index=0"
+        request = self._request("GET", path)
+        request.add_header("Accept", "*/*")
+        try:
+            with urllib.request.urlopen(request, timeout=300) as response:
+                content_type = response.headers.get("Content-Type", "") or "application/octet-stream"
+                output.parent.mkdir(parents=True, exist_ok=True)
+                temporary = output.with_name(output.name + ".part")
+                with temporary.open("wb") as handle:
+                    while True:
+                        chunk = response.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        handle.write(chunk)
+                os.replace(temporary, output)
+                return os.path.getsize(output), content_type
+        except urllib.error.HTTPError as exc:
+            raw = exc.read()
+            payload: Any = raw.decode("utf-8", "replace")
+            try:
+                payload = json.loads(payload)
+            except (TypeError, ValueError):
+                pass
+            message = _error_message(payload) or f"HTTP {exc.code}"
+            raise CLIError(f"video download failed (HTTP {exc.code}): {message}", status=exc.code) from None
+        except urllib.error.URLError as exc:
+            raise CLIError(f"video download failed: {exc.reason}") from None
+
+
+def _add_connection_options(parser: argparse.ArgumentParser, suppress_defaults: bool) -> None:
+    default = argparse.SUPPRESS if suppress_defaults else None
+    parser.add_argument("--base-url", dest="base_url", default=default, help="sub2api origin (or SUB2API_BASE_URL)")
+    parser.add_argument("--api-key", dest="api_key", default=default, help="sub2api key (or SUB2API_API_KEY)")
+    parser.add_argument("--api-key-file", dest="api_key_file", default=default, help="read the sub2api key from a file")
+    parser.add_argument("--json", dest="json_output", action="store_true", default=argparse.SUPPRESS if suppress_defaults else False, help="JSON output (default)")
+
+
+def _add_wait_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--poll-interval", type=float, default=argparse.SUPPRESS, help="seconds between status polls (default 5)")
+    parser.add_argument("--timeout", type=float, default=argparse.SUPPRESS, help="maximum wait in seconds (default 1800)")
+
+
+def _connection(args: argparse.Namespace) -> Gateway:
+    base_url = (getattr(args, "base_url", None) or os.environ.get("SUB2API_BASE_URL") or "").strip()
+    api_key = (getattr(args, "api_key", None) or os.environ.get("SUB2API_API_KEY") or "").strip()
+    api_key_file = getattr(args, "api_key_file", None)
+    if not api_key and api_key_file:
+        try:
+            api_key = Path(api_key_file).expanduser().read_text(encoding="utf-8").strip()
+        except OSError as exc:
+            raise CLIError(f"cannot read --api-key-file: {exc}") from None
+    if not base_url:
+        raise CLIError("set --base-url or SUB2API_BASE_URL to the sub2api origin")
+    if not api_key:
+        raise CLIError("set --api-key, --api-key-file, or SUB2API_API_KEY")
+    return Gateway(base_url, api_key)
+
+
+def _wait_interval(args: argparse.Namespace) -> float:
+    value = getattr(args, "poll_interval", None)
+    if value is None:
+        return DEFAULT_POLL_INTERVAL
+    if value <= 0:
+        raise CLIError("--poll-interval must be greater than zero")
+    return float(value)
+
+
+def _wait_timeout(args: argparse.Namespace) -> float:
+    value = getattr(args, "timeout", None)
+    if value is None:
+        return DEFAULT_TIMEOUT
+    if value <= 0:
+        raise CLIError("--timeout must be greater than zero")
+    return float(value)
+
+
+def _load_json_object(raw: str | None, filename: str | None) -> dict[str, Any]:
+    if filename:
+        try:
+            raw = Path(filename).expanduser().read_text(encoding="utf-8")
+        except OSError as exc:
+            raise CLIError(f"cannot read {filename}: {exc}") from None
+    if not raw or not raw.strip():
+        return {}
+    try:
+        value = json.loads(raw)
+    except ValueError as exc:
+        raise CLIError(f"advanced parameters are not valid JSON: {exc}") from None
+    if not isinstance(value, dict):
+        raise CLIError("advanced parameters must be a JSON object")
+    return value
+
+
+def _prompt_value(prompt: str | None, prompt_file: str | None) -> str:
+    if prompt is not None:
+        return prompt
+    if prompt_file:
+        try:
+            return Path(prompt_file).expanduser().read_text(encoding="utf-8")
+        except OSError as exc:
+            raise CLIError(f"cannot read --prompt-file: {exc}") from None
+    return ""
+
+
+def _models_payload(gateway: Gateway, full: bool) -> dict[str, Any]:
+    raw = gateway.json_request("GET", "/v1/videos/models")
+    models = raw.get("data") if isinstance(raw, dict) else None
+    if not isinstance(models, list):
+        raise CLIError("unexpected /v1/videos/models response: missing data array")
+    if full:
+        return {"count": len(models), "models": models}
+    summary = []
+    for model in models:
+        if not isinstance(model, dict) or not model.get("id"):
+            continue
+        summary.append(
+            {
+                "id": model.get("id"),
+                "name": model.get("name"),
+                "supported_resolutions": model.get("supported_resolutions") or [],
+                "supported_durations": model.get("supported_durations") or [],
+                "supported_aspect_ratios": model.get("supported_aspect_ratios") or [],
+                "generate_audio": model.get("generate_audio"),
+                "pricing_skus": model.get("pricing_skus") or {},
+            }
+        )
+    return {"count": len(summary), "models": summary}
+
+
+def _create_payload(args: argparse.Namespace) -> dict[str, Any]:
+    prompt = _prompt_value(getattr(args, "prompt", None), getattr(args, "prompt_file", None))
+    if not prompt.strip():
+        raise CLIError("a prompt is required (--prompt or --prompt-file)")
+    body = _load_json_object(getattr(args, "params_json", None), getattr(args, "params_file", None))
+    body["model"] = args.model
+    body["prompt"] = prompt
+    resolution = getattr(args, "resolution", None)
+    aspect_ratio = getattr(args, "aspect_ratio", None)
+    duration = getattr(args, "duration", None)
+    if resolution:
+        body["resolution"] = resolution
+    if aspect_ratio:
+        body["aspect_ratio"] = aspect_ratio
+    if duration is not None:
+        if duration <= 0:
+            raise CLIError("--duration must be greater than zero")
+        body["duration"] = duration
+    return body
+
+
+def _create_video(gateway: Gateway, args: argparse.Namespace) -> dict[str, Any]:
+    body = _create_payload(args)
+    result = gateway.json_request("POST", "/v1/videos", body)
+    if not isinstance(result, dict) or not result.get("id"):
+        raise CLIError("unexpected create response: missing job id")
+    return result
+
+
+def _status(gateway: Gateway, job_id: str) -> dict[str, Any]:
+    path = f"/v1/videos/{urllib.parse.quote(job_id, safe='')}"
+    result = gateway.json_request("GET", path)
+    if not isinstance(result, dict):
+        raise CLIError("unexpected status response")
+    return result
+
+
+def _wait_for_job(gateway: Gateway, job_id: str, args: argparse.Namespace) -> dict[str, Any]:
+    interval = _wait_interval(args)
+    timeout = _wait_timeout(args)
+    started = time.monotonic()
+    attempts = 0
+    while True:
+        attempts += 1
+        result = _status(gateway, job_id)
+        status = str(result.get("status") or "").strip().lower()
+        elapsed = time.monotonic() - started
+        if status:
+            print(f"[{elapsed:5.1f}s] {job_id} {status}", file=sys.stderr, flush=True)
+        if status in TERMINAL_STATUSES:
+            result["job_id"] = job_id
+            return result
+        if status == "completed":
+            result["job_id"] = job_id
+            return result
+        if elapsed >= timeout:
+            raise CLIError(
+                f"timed out after {elapsed:.0f}s waiting for {job_id} "
+                f"(status={status or 'unknown'}); resume with: sub2api-video wait {job_id}"
+            )
+        time.sleep(min(interval, max(0.0, timeout - elapsed)))
+
+
+def _download(gateway: Gateway, job_id: str, output: Path) -> dict[str, Any]:
+    size, content_type = gateway.download(job_id, output)
+    return {
+        "job_id": job_id,
+        "path": str(output.resolve()),
+        "bytes": size,
+        "content_type": content_type,
+    }
+
+
+def _print(data: Any) -> None:
+    print(json.dumps(data, ensure_ascii=False, indent=2))
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="Generate OpenRouter videos through sub2api.",
+        epilog="Configuration: SUB2API_BASE_URL and SUB2API_API_KEY (or flags).",
+    )
+    _add_connection_options(parser, suppress_defaults=False)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    models = sub.add_parser("models", help="list OpenRouter video models visible to the key")
+    _add_connection_options(models, suppress_defaults=True)
+    models.add_argument("--full", action="store_true", help="include the raw full model objects")
+    models.set_defaults(func=lambda args: _models_payload(_connection(args), args.full))
+
+    create = sub.add_parser("create", help="submit a video job without waiting")
+    _add_connection_options(create, suppress_defaults=True)
+    create.add_argument("--model", required=True)
+    create.add_argument("--prompt")
+    create.add_argument("--prompt-file")
+    create.add_argument("--resolution")
+    create.add_argument("--duration", type=int)
+    create.add_argument("--aspect-ratio")
+    create.add_argument("--params-json")
+    create.add_argument("--params-file")
+    create.set_defaults(func=lambda args: _create_video(_connection(args), args))
+
+    status = sub.add_parser("status", help="fetch one job status, including usage.cost when completed")
+    _add_connection_options(status, suppress_defaults=True)
+    status.add_argument("job_id")
+    status.set_defaults(func=lambda args: _status(_connection(args), args.job_id))
+
+    wait = sub.add_parser("wait", help="poll a job until a terminal state; optionally download")
+    _add_connection_options(wait, suppress_defaults=True)
+    _add_wait_options(wait)
+    wait.add_argument("job_id")
+    wait.add_argument("--out", type=Path)
+
+    def wait_command(args: argparse.Namespace) -> Any:
+        gateway = _connection(args)
+        result = _wait_for_job(gateway, args.job_id, args)
+        if result.get("status") == "completed" and args.out:
+            result["output"] = _download(gateway, args.job_id, args.out)
+        return result
+
+    wait.set_defaults(func=wait_command)
+
+    download = sub.add_parser("download", help="download the completed video content")
+    _add_connection_options(download, suppress_defaults=True)
+    download.add_argument("job_id")
+    download.add_argument("--out", type=Path, required=True)
+    download.set_defaults(func=lambda args: _download(_connection(args), args.job_id, args.out))
+
+    generate = sub.add_parser("generate", help="create, wait and download in one command")
+    _add_connection_options(generate, suppress_defaults=True)
+    _add_wait_options(generate)
+    generate.add_argument("--model", required=True)
+    generate.add_argument("--prompt")
+    generate.add_argument("--prompt-file")
+    generate.add_argument("--resolution")
+    generate.add_argument("--duration", type=int)
+    generate.add_argument("--aspect-ratio")
+    generate.add_argument("--params-json")
+    generate.add_argument("--params-file")
+    generate.add_argument("--out", type=Path, help="output path (default: <job_id>.mp4 in the current directory)")
+
+    def generate_command(args: argparse.Namespace) -> Any:
+        gateway = _connection(args)
+        created = _create_video(gateway, args)
+        job_id = created["id"]
+        final = _wait_for_job(gateway, job_id, args)
+        if final.get("status") == "completed":
+            output = args.out or Path(f"{job_id}.mp4")
+            final["output"] = _download(gateway, job_id, output)
+        return final
+
+    generate.set_defaults(func=generate_command)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    try:
+        result = args.func(args)
+        _print(result)
+        if isinstance(result, dict) and result.get("status") in {
+            "failed",
+            "cancelled",
+            "expired",
+        }:
+            return 1
+        return 0
+    except CLIError as exc:
+        print(json.dumps({"error": {"message": str(exc), "status": exc.status}}, ensure_ascii=False), file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

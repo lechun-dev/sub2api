@@ -178,6 +178,7 @@ export default {
     users: '用户管理',
     keyIssuance: '密钥发放',
     groups: '分组管理',
+    openRouterVideo: 'OpenRouter 视频',
     channels: '渠道管理',
     availableChannels: '可用渠道',
     modelPlaza: '模型广场',
