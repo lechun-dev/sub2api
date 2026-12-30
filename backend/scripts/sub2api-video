@@ -11,8 +11,6 @@ Configuration:
 The key is sent only to SUB2API_BASE_URL/v1/videos; it is never logged.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import os
@@ -22,7 +20,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Any
+from typing import Any, Dict, List, Optional, Tuple
 
 
 TERMINAL_STATUSES = {"completed", "failed", "cancelled", "expired"}
@@ -31,7 +29,7 @@ DEFAULT_TIMEOUT = 1800.0
 
 
 class CLIError(Exception):
-    def __init__(self, message: str, status: int | None = None) -> None:
+    def __init__(self, message: str, status: Optional[int] = None) -> None:
         super().__init__(message)
         self.status = status
 
@@ -57,7 +55,7 @@ class Gateway:
         self.api_key = api_key
         self.timeout = timeout
 
-    def _request(self, method: str, path: str, body: Any | None = None, timeout: float | None = None) -> urllib.request.Request:
+    def _request(self, method: str, path: str, body: Optional[Any] = None, timeout: Optional[float] = None) -> urllib.request.Request:
         url = self.base_url + path
         data = None
         headers = {
@@ -70,7 +68,7 @@ class Gateway:
             headers["Content-Type"] = "application/json"
         return urllib.request.Request(url, data=data, headers=headers, method=method)
 
-    def json_request(self, method: str, path: str, body: Any | None = None, timeout: float | None = None) -> Any:
+    def json_request(self, method: str, path: str, body: Optional[Any] = None, timeout: Optional[float] = None) -> Any:
         request = self._request(method, path, body, timeout)
         try:
             with urllib.request.urlopen(request, timeout=timeout or self.timeout) as response:
@@ -93,7 +91,7 @@ class Gateway:
         except (TypeError, ValueError):
             raise CLIError("sub2api returned non-JSON response") from None
 
-    def download(self, job_id: str, output: Path) -> tuple[int, str]:
+    def download(self, job_id: str, output: Path) -> Tuple[int, str]:
         path = f"/v1/videos/{urllib.parse.quote(job_id, safe='')}/content?index=0"
         request = self._request("GET", path)
         request.add_header("Accept", "*/*")
@@ -170,7 +168,7 @@ def _wait_timeout(args: argparse.Namespace) -> float:
     return float(value)
 
 
-def _load_json_object(raw: str | None, filename: str | None) -> dict[str, Any]:
+def _load_json_object(raw: Optional[str], filename: Optional[str]) -> Dict[str, Any]:
     if filename:
         try:
             raw = Path(filename).expanduser().read_text(encoding="utf-8")
@@ -187,7 +185,7 @@ def _load_json_object(raw: str | None, filename: str | None) -> dict[str, Any]:
     return value
 
 
-def _prompt_value(prompt: str | None, prompt_file: str | None) -> str:
+def _prompt_value(prompt: Optional[str], prompt_file: Optional[str]) -> str:
     if prompt is not None:
         return prompt
     if prompt_file:
@@ -198,7 +196,7 @@ def _prompt_value(prompt: str | None, prompt_file: str | None) -> str:
     return ""
 
 
-def _models_payload(gateway: Gateway, full: bool) -> dict[str, Any]:
+def _models_payload(gateway: Gateway, full: bool) -> Dict[str, Any]:
     raw = gateway.json_request("GET", "/v1/videos/models")
     models = raw.get("data") if isinstance(raw, dict) else None
     if not isinstance(models, list):
@@ -223,7 +221,7 @@ def _models_payload(gateway: Gateway, full: bool) -> dict[str, Any]:
     return {"count": len(summary), "models": summary}
 
 
-def _create_payload(args: argparse.Namespace) -> dict[str, Any]:
+def _create_payload(args: argparse.Namespace) -> Dict[str, Any]:
     prompt = _prompt_value(getattr(args, "prompt", None), getattr(args, "prompt_file", None))
     if not prompt.strip():
         raise CLIError("a prompt is required (--prompt or --prompt-file)")
@@ -244,7 +242,7 @@ def _create_payload(args: argparse.Namespace) -> dict[str, Any]:
     return body
 
 
-def _create_video(gateway: Gateway, args: argparse.Namespace) -> dict[str, Any]:
+def _create_video(gateway: Gateway, args: argparse.Namespace) -> Dict[str, Any]:
     body = _create_payload(args)
     result = gateway.json_request("POST", "/v1/videos", body)
     if not isinstance(result, dict) or not result.get("id"):
@@ -252,7 +250,7 @@ def _create_video(gateway: Gateway, args: argparse.Namespace) -> dict[str, Any]:
     return result
 
 
-def _status(gateway: Gateway, job_id: str) -> dict[str, Any]:
+def _status(gateway: Gateway, job_id: str) -> Dict[str, Any]:
     path = f"/v1/videos/{urllib.parse.quote(job_id, safe='')}"
     result = gateway.json_request("GET", path)
     if not isinstance(result, dict):
@@ -260,7 +258,7 @@ def _status(gateway: Gateway, job_id: str) -> dict[str, Any]:
     return result
 
 
-def _wait_for_job(gateway: Gateway, job_id: str, args: argparse.Namespace) -> dict[str, Any]:
+def _wait_for_job(gateway: Gateway, job_id: str, args: argparse.Namespace) -> Dict[str, Any]:
     interval = _wait_interval(args)
     timeout = _wait_timeout(args)
     started = time.monotonic()
@@ -286,7 +284,7 @@ def _wait_for_job(gateway: Gateway, job_id: str, args: argparse.Namespace) -> di
         time.sleep(min(interval, max(0.0, timeout - elapsed)))
 
 
-def _download(gateway: Gateway, job_id: str, output: Path) -> dict[str, Any]:
+def _download(gateway: Gateway, job_id: str, output: Path) -> Dict[str, Any]:
     size, content_type = gateway.download(job_id, output)
     return {
         "job_id": job_id,
@@ -306,7 +304,7 @@ def _build_parser() -> argparse.ArgumentParser:
         epilog="Configuration: SUB2API_BASE_URL and SUB2API_API_KEY (or flags).",
     )
     _add_connection_options(parser, suppress_defaults=False)
-    sub = parser.add_subparsers(dest="command", required=True)
+    sub = parser.add_subparsers(dest="command")
 
     models = sub.add_parser("models", help="list OpenRouter video models visible to the key")
     _add_connection_options(models, suppress_defaults=True)
@@ -378,9 +376,11 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: Optional[List[str]] = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
+    if not getattr(args, "command", None):
+        parser.error("the following arguments are required: command")
     try:
         result = args.func(args)
         _print(result)

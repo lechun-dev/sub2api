@@ -15,7 +15,7 @@ sub2api 有两套 OpenRouter 视频入口：
 
 ## CLI
 
-脚本只用 Python 3 标准库，不需要安装依赖：
+脚本只用 Python 3 标准库，兼容 Python 3.6+，不需要安装依赖：
 
 ```bash
 export SUB2API_BASE_URL="https://你的-sub2api-域名"   # 只填 origin，不要带 /v1
