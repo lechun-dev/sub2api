@@ -217,6 +217,18 @@ func openRouterVideoModel(body []byte) string {
 	return strings.TrimSpace(gjson.GetBytes(body, "model").String())
 }
 
+func openRouterVideoUsageCost(body []byte) *float64 {
+	cost := gjson.GetBytes(body, "usage.cost")
+	if cost.Type != gjson.Number {
+		return nil
+	}
+	value := cost.Float()
+	if value < 0 {
+		return nil
+	}
+	return &value
+}
+
 // openRouterVideoDefaultBillingResolution 返回 OpenRouter 视频模型未指定 resolution
 // 时的计费默认值。Wan 3.0 官方默认 1080p；Muse Video 2 只支持 720p；Seedance 2.5
 // 未声明默认分辨率，继续由现有 480p 兜底并要求调用方显式传 resolution。
@@ -367,6 +379,9 @@ func (s *OpenAIGatewayService) ForwardOpenRouterVideo(
 		}
 		result.Model = openRouterVideoModel(respBody)
 	}
+	if cost := openRouterVideoUsageCost(respBody); cost != nil {
+		result.VideoUpstreamCostUSD = cost
+	}
 	return result, nil
 }
 
@@ -460,6 +475,8 @@ func (s *OpenAIGatewayService) forwardOpenRouterVideoContent(
 	if openRouterVideoResponseCompleted(statusBody) && openRouterVideoResponseHasOutputs(statusBody) {
 		result.VideoCount = 1
 	}
+	result.Model = openRouterVideoModel(statusBody)
+	result.VideoUpstreamCostUSD = openRouterVideoUsageCost(statusBody)
 	return result, nil
 }
 

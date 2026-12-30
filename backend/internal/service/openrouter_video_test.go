@@ -3,11 +3,13 @@
 package service
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -80,13 +82,15 @@ func TestOpenRouterVideoStatusBillsCompletedJobAndRewritesContentURLs(t *testing
 	require.Equal(t, "https://openrouter.ai/api/v1/videos/job-1", upstream.requests[0].URL.String())
 	require.Equal(t, "Bearer sk-or-video-test", upstream.requests[0].Header.Get("Authorization"))
 	require.Equal(t, 1, result.VideoCount)
+	require.NotNil(t, result.VideoUpstreamCostUSD)
+	require.InDelta(t, 0.5, *result.VideoUpstreamCostUSD, 1e-12)
 	require.Equal(t, "https://sub2api.example/v1/videos/job-1", gjson.Get(rec.Body.String(), "polling_url").String())
 	require.Equal(t, "https://sub2api.example/v1/videos/job-1/content?index=0", gjson.Get(rec.Body.String(), "unsigned_urls.0").String())
 	require.Equal(t, "https://sub2api.example/v1/videos/job-1/content?index=0", gjson.Get(rec.Body.String(), "urls.0").String())
 }
 
 func TestOpenRouterVideoContentFetchesStatusThenStreamsBytes(t *testing.T) {
-	statusBody := `{"id":"job-1","status":"completed","unsigned_urls":["https://openrouter.ai/api/v1/videos/job-1/content?index=0"]}`
+	statusBody := `{"id":"job-1","status":"completed","unsigned_urls":["https://openrouter.ai/api/v1/videos/job-1/content?index=0"],"usage":{"cost":0.25}}`
 	svc, upstream := openRouterVideoTestService(
 		openRouterJSONResponse(http.StatusOK, statusBody),
 		&http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"video/mp4"}}, Body: io.NopCloser(strings.NewReader("video-bytes"))},
@@ -102,6 +106,25 @@ func TestOpenRouterVideoContentFetchesStatusThenStreamsBytes(t *testing.T) {
 	require.Equal(t, "Bearer sk-or-video-test", upstream.requests[1].Header.Get("Authorization"))
 	require.Equal(t, 1, result.VideoCount)
 	require.Equal(t, "video-bytes", rec.Body.String())
+	require.NotNil(t, result.VideoUpstreamCostUSD)
+	require.InDelta(t, 0.25, *result.VideoUpstreamCostUSD, 1e-12)
+}
+
+func TestOpenRouterVideoUpstreamCostOverridesLocalVideoPricing(t *testing.T) {
+	cost := 0.75
+	result := &OpenAIForwardResult{
+		VideoCount:           1,
+		VideoUpstreamCostUSD: &cost,
+	}
+	got, err := (&OpenAIGatewayService{}).calculateOpenAIRecordUsageCost(
+		context.Background(), result, nil, nil,
+		1, 1, 1.5, 1, UsageTokens{}, "", nil, false, time.Now(),
+	)
+	require.NoError(t, err)
+	require.NotNil(t, got)
+	require.InDelta(t, 0.75, got.TotalCost, 1e-12)
+	require.InDelta(t, 1.125, got.ActualCost, 1e-12)
+	require.Equal(t, string(BillingModeVideo), got.BillingMode)
 }
 
 func TestOpenRouterVideoModelsListsVideoCatalog(t *testing.T) {

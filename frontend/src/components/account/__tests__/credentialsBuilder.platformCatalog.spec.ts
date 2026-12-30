@@ -251,6 +251,23 @@ describe('credentialsBuilder built-in OpenRouter provider', () => {
     expect(providerNativeProtocols('openrouter', 'payg')).toEqual(['chat_completions', 'anthropic', 'responses'])
     expect(defaultProviderProtocolRules('openrouter', 'payg')).toEqual([])
     expect(providerHasModelCatalog('openrouter')).toBe(true)
+    expect(
+      cnBalanceCellVisible({
+        platform: 'openrouter',
+        type: 'apikey',
+        credentials: { account_mode: 'payg' },
+      }),
+    ).toBe(true)
+    expect(
+      cnBalanceCellVisible({
+        platform: 'openrouter',
+        type: 'apikey',
+        credentials: {
+          account_mode: 'payg',
+          base_url: 'https://relay.example.com/api/v1',
+        },
+      }),
+    ).toBe(false)
   })
 })
 

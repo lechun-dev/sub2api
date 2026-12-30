@@ -28,6 +28,11 @@ describe("groups image pricing platform support", () => {
     expect(supportsImagePricingPlatform("anthropic")).toBe(false);
   });
 
+  it("exposes the shared media-generation gate for OpenRouter groups", () => {
+    expect(supportsImagePricingPlatform("openrouter")).toBe(true);
+    expect(imagePricingPlatforms.has("openrouter")).toBe(true);
+  });
+
   it("defaults image generation on for Grok and Gemini-family groups only", () => {
     expect(defaultAllowImageGenerationForPlatform("grok")).toBe(true);
     expect(defaultAllowImageGenerationForPlatform("gemini")).toBe(true);

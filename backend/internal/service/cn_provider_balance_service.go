@@ -21,6 +21,7 @@ import (
 // 仅覆盖有公开余额端点的供应商：
 //   - Kimi/Moonshot：GET https://api.moonshot.cn/v1/users/me/balance (Bearer) → data.available_balance
 //   - DeepSeek：     GET https://api.deepseek.com/user/balance (Bearer) → balance_infos[].total_balance + is_available
+//   - OpenRouter：   GET https://openrouter.ai/api/v1/credits (Bearer) → data.total_credits - data.total_usage
 //
 // 智谱（zhipu）无公开余额端点（OpenAPI 规格验证），仅靠响应式 429/402（见
 // ratelimit_cn_providers.go）。解析逻辑对齐 cc-switch services/balance.rs::query_deepseek。
@@ -129,6 +130,9 @@ func (s *CNProviderBalanceService) queryBalanceForAccount(ctx context.Context, a
 	if account.IsCline() {
 		return s.queryClineBalance(ctx, account)
 	}
+	if account.IsOpenRouter() {
+		return s.queryOpenRouterBalance(ctx, account)
+	}
 	provider := account.Platform
 	if provider != PlatformKimi && provider != PlatformDeepseek {
 		return nil, infraerrors.New(http.StatusBadRequest, "CN_BALANCE_NO_ENDPOINT", "account provider has no balance endpoint")
@@ -234,6 +238,73 @@ func (s *CNProviderBalanceService) queryBalanceForAccount(ctx context.Context, a
 	return result, nil
 }
 
+func (s *CNProviderBalanceService) queryOpenRouterBalance(ctx context.Context, account *Account) (*CNProviderBalanceResult, error) {
+	apiKey := strings.TrimSpace(account.GetCNAPIKey())
+	if apiKey == "" {
+		return nil, infraerrors.New(http.StatusBadRequest, "CN_BALANCE_NO_APIKEY", "account api_key is empty")
+	}
+	baseURL := strings.TrimRight(strings.TrimSpace(account.GetOpenAIFormatBaseURL()), "/")
+	if baseURL == "" {
+		return nil, infraerrors.New(http.StatusBadRequest, "CN_BALANCE_NO_ENDPOINT", "openrouter account has no base url")
+	}
+	targetURL, err := cnValidateProbeURL(s.cfg, baseURL+"/credits")
+	if err != nil {
+		return nil, infraerrors.New(http.StatusForbidden, "CN_BALANCE_URL_REJECTED", err.Error())
+	}
+	callCtx, cancel := context.WithTimeout(ctx, cnBalanceUpstreamTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(callCtx, http.MethodGet, targetURL, nil)
+	if err != nil {
+		return nil, infraerrors.Newf(http.StatusInternalServerError, "CN_BALANCE_REQUEST_BUILD_FAILED", "build request: %v", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+apiKey)
+	req.Header.Set("Accept", "application/json")
+	account.ApplyHeaderOverrides(req.Context(), req.Header)
+
+	resp, err := s.httpUpstream.Do(req, s.resolveProxyURL(ctx, account), account.ID, maxInt(account.Concurrency, 1))
+	if err != nil {
+		return nil, infraerrors.Newf(http.StatusBadGateway, "CN_BALANCE_REQUEST_FAILED", "upstream request failed: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, cnBalanceMaxBodyBytes))
+
+	now := time.Now().UTC()
+	result := &CNProviderBalanceResult{
+		Provider:   PlatformOpenRouter,
+		FetchedAt:  now.Unix(),
+		StatusCode: resp.StatusCode,
+		Available:  true,
+	}
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		result.Error = fmt.Sprintf("Authentication failed (HTTP %d)", resp.StatusCode)
+		return result, nil
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		result.Error = fmt.Sprintf("API error (HTTP %d): %s", resp.StatusCode, truncate(strings.TrimSpace(string(bodyBytes)), 240))
+		return result, nil
+	}
+	totalCredits := gjson.GetBytes(bodyBytes, "data.total_credits")
+	totalUsage := gjson.GetBytes(bodyBytes, "data.total_usage")
+	credits, creditsOK := cnParseF64(totalCredits.Value())
+	usage, usageOK := cnParseF64(totalUsage.Value())
+	if !totalCredits.Exists() || !totalUsage.Exists() || !creditsOK || !usageOK {
+		result.Error = "Invalid credits response: missing total_credits or total_usage"
+		return result, nil
+	}
+	result.Balance = credits - usage
+	result.Currency = "USD"
+	result.Balances = []CNProviderBalanceEntry{{Currency: "USD", Balance: result.Balance}}
+	result.Success = true
+
+	updates := cnBalanceExtraUpdates(PlatformOpenRouter, result, now)
+	if err := s.accountRepo.UpdateExtra(ctx, account.ID, updates); err != nil {
+		slog.Warn("cn_balance_persist_failed", "account_id", account.ID, "provider", PlatformOpenRouter, "error", err)
+	} else {
+		result.Persisted = true
+	}
+	return result, nil
+}
+
 // cnBalanceExtraUpdates 构造 provider 维度的余额快照更新。
 func cnBalanceExtraUpdates(provider string, result *CNProviderBalanceResult, now time.Time) map[string]any {
 	balanceUpdates := make([]any, 0, len(result.Balances))
@@ -271,6 +342,12 @@ func (s *CNProviderBalanceService) loadPayGAccount(ctx context.Context, accountI
 func validatePayGAccount(account *Account) error {
 	if account == nil {
 		return infraerrors.New(http.StatusNotFound, "CN_BALANCE_ACCOUNT_NOT_FOUND", "account not found")
+	}
+	if account.IsOpenRouter() {
+		if account.Type != AccountTypeAPIKey {
+			return infraerrors.New(http.StatusBadRequest, "CN_BALANCE_INVALID_PLATFORM", "openrouter balance requires an api key account")
+		}
+		return nil
 	}
 	// Cline 积分余额只查官方主机。
 	if account.IsCline() {

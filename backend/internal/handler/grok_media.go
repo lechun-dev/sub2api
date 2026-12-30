@@ -659,7 +659,7 @@ func prepareGrokVideoCompletionBilling(
 	if loadErr != nil {
 		reqLog.Warn("grok_media.video_pending_billing_load_failed", zap.String("request_id", taskRequestID), zap.Error(loadErr))
 	}
-	if pending == nil {
+	if pending == nil && statusResult.VideoUpstreamCostUSD == nil {
 		// Status omits resolution; without pending we would silently default to 480p and underbill.
 		// Allow billing only when official status carries duration (still may default resolution).
 		if statusResult.VideoDurationSeconds <= 0 {

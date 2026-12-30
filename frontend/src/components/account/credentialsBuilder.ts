@@ -713,6 +713,7 @@ export function cnQuotaCellVisible(account: CNUsageCellAccount): boolean {
 export function cnBalanceCellVisible(account: CNUsageCellAccount): boolean {
   const { platform } = account
   const mode = cnUsageCellAccountMode(account)
+  if (platform === 'openrouter') return mode === 'payg' && officialAccountAPISupported(account, mode)
   if (OFFICIAL_ACCOUNT_API_PLATFORMS.includes(platform)) return officialAccountAPISupported(account, mode)
   return (platform === 'kimi' || platform === 'deepseek') && mode !== 'coding'
 }

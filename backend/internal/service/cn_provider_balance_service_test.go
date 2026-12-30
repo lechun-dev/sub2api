@@ -14,14 +14,16 @@ import (
 type cnBalanceResponseUpstream struct {
 	statusCode int
 	body       string
+	requests   []*http.Request
 }
 
 func (u *cnBalanceResponseUpstream) Do(
-	_ *http.Request,
+	req *http.Request,
 	_ string,
 	_ int64,
 	_ int,
 ) (*http.Response, error) {
+	u.requests = append(u.requests, req)
 	return &http.Response{
 		StatusCode: u.statusCode,
 		Body:       io.NopCloser(strings.NewReader(u.body)),
@@ -127,4 +129,45 @@ func TestCNProviderBalanceService_DeepSeekValidZeroBalanceRemainsSuccessful(t *t
 	require.Zero(t, result.Balance)
 	require.Len(t, result.Balances, 1)
 	require.Len(t, repo.extraWrites, 1, "a valid upstream zero balance must still be persisted")
+}
+
+func TestCNProviderBalanceService_OpenRouterCredits(t *testing.T) {
+	account := &Account{
+		ID:       43,
+		Platform: PlatformOpenRouter,
+		Type:     AccountTypeAPIKey,
+		Status:   StatusActive,
+		Credentials: map[string]any{
+			"account_mode": AccountModePayG,
+			"api_key":      "sk-or-test",
+			"base_url":     "https://openrouter.ai/api/v1",
+		},
+	}
+	repo := &cnBalanceProbeRepo{account: account}
+	upstream := &cnBalanceResponseUpstream{
+		statusCode: http.StatusOK,
+		body:       `{"data":{"total_credits":10,"total_usage":0.25}}`,
+	}
+	svc := NewCNProviderBalanceService(repo, nil, upstream, nil)
+
+	result, err := svc.QueryBalance(context.Background(), account.ID)
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	require.True(t, result.Success)
+	require.True(t, result.Available)
+	require.Equal(t, PlatformOpenRouter, result.Provider)
+	require.Equal(t, "USD", result.Currency)
+	require.InDelta(t, 9.75, result.Balance, 1e-12)
+	require.Equal(t, []CNProviderBalanceEntry{{Currency: "USD", Balance: 9.75}}, result.Balances)
+	require.Equal(t, "https://openrouter.ai/api/v1/credits", upstream.requests[0].URL.String())
+	require.Equal(t, "Bearer sk-or-test", upstream.requests[0].Header.Get("Authorization"))
+	require.Len(t, repo.extraWrites, 1)
+	require.InDelta(t, 9.75, repo.extraWrites[0]["openrouter_balance"], 1e-12)
+
+	upstream.body = `{"data":{"total_credits":10}}`
+	upstream.requests = nil
+	result, err = svc.QueryBalance(context.Background(), account.ID)
+	require.NoError(t, err)
+	require.False(t, result.Success)
+	require.Contains(t, result.Error, "Invalid credits response")
 }
