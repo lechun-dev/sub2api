@@ -21,10 +21,13 @@ export interface OpenRouterVideoJob {
   [key: string]: unknown
 }
 
+export type VideoMode = 'openrouter' | 'meta_api' | 'muse_subscription'
+
 export interface OpenRouterVideoHistoryItem {
   id: number
   job_id: string
   user_id: number
+  provider?: VideoMode | string
   owner_label?: string
   model: string
   prompt: string

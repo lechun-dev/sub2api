@@ -19,6 +19,7 @@ func NewOpenRouterVideoHistoryRepository(db *sql.DB) service.OpenRouterVideoHist
 
 const openRouterVideoGenerationSelect = `
 SELECT g.id, g.job_id, g.user_id,
+       COALESCE(g.provider, 'openrouter'),
        COALESCE(g.api_key_id, 0), COALESCE(g.group_id, 0), COALESCE(g.account_id, 0),
        COALESCE(u.username, u.email, '') AS owner_label,
        COALESCE(g.model, ''), COALESCE(g.prompt, ''), COALESCE(g.resolution, ''),
@@ -38,7 +39,7 @@ func scanOpenRouterVideoGeneration(row openRouterVideoGenerationScanner) (*servi
 	var cost sql.NullFloat64
 	var completedAt sql.NullTime
 	if err := row.Scan(
-		&g.ID, &g.JobID, &g.UserID, &g.APIKeyID, &g.GroupID, &g.AccountID, &g.OwnerLabel,
+		&g.ID, &g.JobID, &g.UserID, &g.Provider, &g.APIKeyID, &g.GroupID, &g.AccountID, &g.OwnerLabel,
 		&g.Model, &g.Prompt, &g.Resolution, &g.DurationSeconds, &g.AspectRatio,
 		&g.Status, &cost, &g.ErrorMessage,
 		&g.FileName, &g.FileSize, &g.ContentType,
@@ -60,11 +61,11 @@ func scanOpenRouterVideoGeneration(row openRouterVideoGenerationScanner) (*servi
 func (r *openRouterVideoHistoryRepository) CreateOpenRouterVideoGeneration(ctx context.Context, g *service.OpenRouterVideoGeneration) error {
 	_, err := r.db.ExecContext(ctx, `
 INSERT INTO openrouter_video_generations
-  (job_id, user_id, api_key_id, group_id, account_id, model, prompt, resolution,
+  (job_id, user_id, provider, api_key_id, group_id, account_id, model, prompt, resolution,
    duration_seconds, aspect_ratio, status, usage_cost, error_message, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 ON CONFLICT (job_id) DO NOTHING`,
-		g.JobID, g.UserID, g.APIKeyID, g.GroupID, g.AccountID, g.Model, g.Prompt, g.Resolution,
+		g.JobID, g.UserID, g.Provider, g.APIKeyID, g.GroupID, g.AccountID, g.Model, g.Prompt, g.Resolution,
 		g.DurationSeconds, g.AspectRatio, g.Status, g.UsageCost, g.ErrorMessage, g.ExpiresAt,
 	)
 	return err
@@ -156,8 +157,9 @@ func (r *openRouterVideoHistoryRepository) DeleteOpenRouterVideoGenerationByID(c
 	return scanOpenRouterVideoGeneration(r.db.QueryRowContext(ctx, `
 DELETE FROM openrouter_video_generations
 WHERE id = $1
-RETURNING id, job_id, user_id, COALESCE(api_key_id, 0), COALESCE(group_id, 0),
-          COALESCE(account_id, 0), '', COALESCE(model, ''), COALESCE(prompt, ''),
+RETURNING id, job_id, user_id, COALESCE(provider, 'openrouter'),
+          COALESCE(api_key_id, 0), COALESCE(group_id, 0), COALESCE(account_id, 0),
+          '', COALESCE(model, ''), COALESCE(prompt, ''),
           COALESCE(resolution, ''), COALESCE(duration_seconds, 0), COALESCE(aspect_ratio, ''),
           COALESCE(status, 'pending'), usage_cost, COALESCE(error_message, ''),
           COALESCE(file_name, ''), COALESCE(file_size, 0), COALESCE(content_type, ''),
@@ -190,6 +192,7 @@ SELECT g.job_id, COALESCE(k.key, '')
 FROM openrouter_video_generations g
 JOIN api_keys k ON k.id = g.api_key_id
 WHERE g.status IN ('pending', 'in_progress')
+  AND COALESCE(g.provider, 'openrouter') = 'openrouter'
   AND g.expires_at > NOW()
   AND g.updated_at < NOW() - INTERVAL '10 seconds'
   AND k.status = 'active'

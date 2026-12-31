@@ -1,6 +1,27 @@
 <template>
   <AppLayout>
     <div class="space-y-6">
+      <section class="rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-dark-700 dark:bg-dark-800">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-sm font-medium text-gray-900 dark:text-white">
+            {{ t('admin.openRouterVideo.mode') }}
+          </span>
+          <button
+            v-for="option in videoModeOptions"
+            :key="option.value"
+            type="button"
+            class="btn"
+            :class="videoMode === option.value ? 'btn-primary' : 'btn-secondary'"
+            @click="selectVideoMode(option.value)"
+          >
+            {{ t(option.labelKey) }}
+          </button>
+        </div>
+        <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+          {{ t(videoModeHintKey) }}
+        </p>
+      </section>
+
     <div v-if="errorMessage" class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300">
       {{ errorMessage }}
     </div>
@@ -10,6 +31,9 @@
         <div class="min-w-0">
           <p class="text-sm font-medium text-gray-900 dark:text-white">
             {{ t('admin.openRouterVideo.currentUser', { user: currentUserLabel }) }}
+          </p>
+          <p v-if="videoMode !== 'openrouter'" class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+            {{ t('admin.openRouterVideo.modeMuseKeyNotUsed') }}
           </p>
           <p v-if="loadingCredential" class="mt-2 text-xs text-gray-500 dark:text-gray-400">
             {{ t('admin.openRouterVideo.loadingCredential') }}
@@ -84,7 +108,7 @@
             </option>
           </select>
           <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-            {{ t('admin.openRouterVideo.modelHint') }}
+            {{ t(videoMode === 'openrouter' ? 'admin.openRouterVideo.modelHint' : 'admin.openRouterVideo.directModelHint') }}
           </p>
           <p v-if="selectedModel?.description" class="mt-2 max-w-3xl text-xs leading-5 text-gray-500 dark:text-gray-400">
             {{ selectedModel.description }}
@@ -208,7 +232,7 @@
       </div>
 
       <p class="mt-4 text-xs text-amber-600 dark:text-amber-400">
-        {{ t('admin.openRouterVideo.costWarning') }}
+        {{ t(videoMode === 'openrouter' ? 'admin.openRouterVideo.costWarning' : 'admin.openRouterVideo.directCostHint') }}
       </p>
 
       <div class="mt-4 flex flex-wrap items-center gap-3">
@@ -318,6 +342,9 @@
             <div class="min-w-0 flex-1">
               <div class="flex flex-wrap items-center gap-2 text-sm">
                 <span class="font-medium text-gray-900 dark:text-white">{{ item.model }}</span>
+                <span class="rounded bg-blue-50 px-2 py-0.5 text-xs text-blue-700 dark:bg-blue-900/30 dark:text-blue-300">
+                  {{ historyProviderLabel(item.provider) }}
+                </span>
                 <span class="rounded bg-gray-100 px-2 py-0.5 text-xs text-gray-600 dark:bg-dark-700 dark:text-gray-300">
                   {{ historyStatusText(item.status) }}
                 </span>
@@ -390,6 +417,7 @@ import type {
   OpenRouterVideoHistoryItem,
   OpenRouterVideoJob,
   OpenRouterVideoModel,
+  VideoMode,
 } from './openRouterVideoHelpers'
 
 const { t } = useI18n()
@@ -399,6 +427,12 @@ const POLL_INTERVAL_MS = 5000
 const advancedPlaceholderExample = '{"generate_audio": false}'
 
 const apiKey = ref('')
+const videoMode = ref<VideoMode>('openrouter')
+const videoModeOptions: Array<{ value: VideoMode; labelKey: string }> = [
+  { value: 'openrouter', labelKey: 'admin.openRouterVideo.modeOpenRouter' },
+  { value: 'meta_api', labelKey: 'admin.openRouterVideo.modeMetaApi' },
+  { value: 'muse_subscription', labelKey: 'admin.openRouterVideo.modeMuseSubscription' },
+]
 const ownedGroup4Keys = ref<ApiKey[]>([])
 const selectedAPIKeyId = ref<number | null>(null)
 const loadingCredential = ref(false)
@@ -439,6 +473,11 @@ interface GatewayRequestInit {
 const selectedModel = computed(
   () => models.value.find((model) => model.id === selectedModelId.value) ?? null,
 )
+const videoModeHintKey = computed(() => {
+  if (videoMode.value === 'meta_api') return 'admin.openRouterVideo.modeHintMetaApi'
+  if (videoMode.value === 'muse_subscription') return 'admin.openRouterVideo.modeHintMuseSubscription'
+  return 'admin.openRouterVideo.modeHintOpenRouter'
+})
 const currentUserLabel = computed(
   () => authStore.user?.username || authStore.user?.email || (authStore.user ? `#${authStore.user.id}` : ''),
 )
@@ -529,7 +568,7 @@ async function pollLoop(jobID: string, generation: number): Promise<void> {
     while (generation === pollGeneration) {
       await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS))
       if (generation !== pollGeneration) return
-      const result = await gatewayRequest(jobPath(jobID))
+      const result = await requestVideoStatus(jobID)
       if (generation !== pollGeneration) return
       job.value = result
       if (result.status === 'completed') {
@@ -578,6 +617,78 @@ async function gatewayRequest(path: string, init?: GatewayRequestInit): Promise<
 
 function jobPath(jobID: string): string {
   return `/v1/videos/${encodeURIComponent(jobID)}`
+}
+
+function historyItemMode(item: OpenRouterVideoHistoryItem): VideoMode {
+  if (item.provider === 'meta_api' || item.provider === 'muse_subscription') return item.provider
+  return 'openrouter'
+}
+
+function historyProviderLabel(provider?: string): string {
+  if (provider === 'meta_api') return t('admin.openRouterVideo.providerMetaApi')
+  if (provider === 'muse_subscription') return t('admin.openRouterVideo.providerMuseSubscription')
+  return t('admin.openRouterVideo.providerOpenRouter')
+}
+
+async function selectVideoMode(mode: VideoMode): Promise<void> {
+  if (mode === videoMode.value) return
+  cancelPolling()
+  clearVideo()
+  jobId.value = ''
+  job.value = null
+  errorMessage.value = ''
+  models.value = []
+  selectedModelId.value = ''
+  videoMode.value = mode
+  await loadModels()
+}
+
+async function requestVideoStatus(jobID: string): Promise<OpenRouterVideoJob> {
+  if (videoMode.value === 'openrouter') return gatewayRequest(jobPath(jobID))
+  const { data } = await apiClient.get<OpenRouterVideoJob>(
+    `/muse-video/videos/${encodeURIComponent(jobID)}`,
+    { params: { provider: videoMode.value } },
+  )
+  return data ?? {}
+}
+
+async function requestVideoCreate(body: Record<string, unknown>): Promise<OpenRouterVideoJob> {
+  if (videoMode.value === 'openrouter') {
+    return gatewayRequest('/v1/videos', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  }
+  const { data } = await apiClient.post<OpenRouterVideoJob>('/muse-video/videos', body, {
+    params: { provider: videoMode.value },
+  })
+  return data ?? {}
+}
+
+async function requestVideoContentBlob(jobID: string): Promise<Blob> {
+  if (videoMode.value === 'openrouter') {
+    const response = await fetch(buildGatewayUrl(`${jobPath(jobID)}/content?index=0`), {
+      headers: { Authorization: `Bearer ${apiKey.value.trim()}` },
+    })
+    if (!response.ok) {
+      const text = await response.text()
+      let payload: unknown = text
+      try {
+        payload = JSON.parse(text)
+      } catch {
+        // Keep the plain body as the fallback error message.
+      }
+      const fallback = t('admin.openRouterVideo.requestFailed', { status: response.status })
+      throw new Error(extractGatewayErrorMessage(payload, fallback))
+    }
+    return response.blob()
+  }
+  const { data } = await apiClient.get<Blob>(
+    `/muse-video/videos/${encodeURIComponent(jobID)}/content`,
+    { params: { provider: videoMode.value }, responseType: 'blob' },
+  )
+  return data
 }
 
 async function loadOwnedGroup4Keys(): Promise<void> {
@@ -671,24 +782,34 @@ async function createAndUseOwnedKey(): Promise<void> {
 }
 
 async function loadModels(): Promise<void> {
-  if (!apiKey.value.trim()) {
+  if (videoMode.value === 'openrouter' && !apiKey.value.trim()) {
     errorMessage.value = t('admin.openRouterVideo.apiKeyRequired')
     return
   }
   loadingModels.value = true
   errorMessage.value = ''
   try {
-    const result = await gatewayRequest('/v1/videos/models')
-    const data = (result as { data?: unknown }).data
-    const list = Array.isArray(data) ? (data as OpenRouterVideoModel[]) : []
+    let list: OpenRouterVideoModel[] = []
+    if (videoMode.value === 'openrouter') {
+      const result = await gatewayRequest('/v1/videos/models')
+      const data = (result as { data?: unknown }).data
+      list = Array.isArray(data) ? (data as OpenRouterVideoModel[]) : []
+    } else {
+      const { data } = await apiClient.get<OpenRouterVideoModel[]>('/muse-video/models', {
+        params: { provider: videoMode.value },
+      })
+      list = Array.isArray(data) ? data : []
+    }
     if (!list.length) {
       errorMessage.value = t('admin.openRouterVideo.modelsEmpty')
       return
     }
     models.value = list
     if (!list.some((model) => model.id === selectedModelId.value)) {
+      const preferredId =
+        videoMode.value === 'openrouter' ? 'meta/muse-video-2' : 'muse-video-2.0'
       selectedModelId.value =
-        list.find((model) => model.id === 'meta/muse-video-2')?.id ?? list[0].id
+        list.find((model) => model.id === preferredId)?.id ?? list[0].id
     }
   } catch (error) {
     errorMessage.value = errorText(error)
@@ -701,7 +822,7 @@ async function refreshStatus(): Promise<void> {
   if (!jobId.value || isPolling.value) return
   errorMessage.value = ''
   try {
-    const result = await gatewayRequest(jobPath(jobId.value))
+    const result = await requestVideoStatus(jobId.value)
     job.value = result
     if (result.status === 'completed') await loadVideo(jobId.value)
     else if (!result.status || !terminalVideoJobStatuses.has(result.status)) startPolling(jobId.value)
@@ -714,7 +835,7 @@ async function refreshStatus(): Promise<void> {
 async function submitVideo(): Promise<void> {
   if (submitting.value) return
   errorMessage.value = ''
-  if (!apiKey.value.trim()) {
+  if (videoMode.value === 'openrouter' && !apiKey.value.trim()) {
     errorMessage.value = t('admin.openRouterVideo.apiKeyRequired')
     return
   }
@@ -752,11 +873,7 @@ async function submitVideo(): Promise<void> {
   jobId.value = ''
   submitting.value = true
   try {
-    const result = await gatewayRequest('/v1/videos', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    })
+    const result = await requestVideoCreate(body)
     if (!result.id) throw new Error(t('admin.openRouterVideo.requestFailed', { status: 'invalid response' }))
     jobId.value = result.id
     job.value = result
@@ -774,23 +891,7 @@ async function loadVideo(jobID: string): Promise<void> {
   videoLoading.value = true
   errorMessage.value = ''
   try {
-    const response = await fetch(buildGatewayUrl(`${jobPath(jobID)}/content?index=0`), {
-      headers: {
-        Authorization: `Bearer ${apiKey.value.trim()}`,
-      },
-    })
-    if (!response.ok) {
-      const text = await response.text()
-      let payload: unknown = text
-      try {
-        payload = JSON.parse(text)
-      } catch {
-        // Keep the plain body as the fallback error message.
-      }
-      const fallback = t('admin.openRouterVideo.requestFailed', { status: response.status })
-      throw new Error(extractGatewayErrorMessage(payload, fallback))
-    }
-    const blob = await response.blob()
+    const blob = await requestVideoContentBlob(jobID)
     clearVideo()
     videoURL.value = URL.createObjectURL(blob)
     videoBytes.value = blob.size
@@ -827,11 +928,13 @@ async function loadHistory(): Promise<void> {
       { params },
     )
     historyItems.value = Array.isArray(data?.items) ? data.items : []
-    if (!jobId.value && apiKey.value.trim() && !historyIncludeAll.value) {
+    if (!jobId.value && !historyIncludeAll.value) {
       const pending = historyItems.value.find(
         (item) => !item.status || !terminalVideoJobStatuses.has(item.status),
       )
-      if (pending) await openHistoryItem(pending)
+      if (pending && (historyItemMode(pending) !== 'openrouter' || apiKey.value.trim())) {
+        await openHistoryItem(pending)
+      }
     }
   } catch (error) {
     historyError.value = errorText(error) || t('admin.openRouterVideo.historyLoadFailed')
@@ -863,6 +966,12 @@ async function openHistoryItem(item: OpenRouterVideoHistoryItem): Promise<void> 
   cancelPolling()
   clearVideo()
   errorMessage.value = ''
+  const mode = historyItemMode(item)
+  if (videoMode.value !== mode) {
+    videoMode.value = mode
+    selectedModelId.value = ''
+    await loadModels()
+  }
   jobId.value = item.job_id
   job.value = historyJobFromItem(item)
   if (item.has_file) {

@@ -20,6 +20,11 @@ import (
 
 const openRouterVideoHistoryRetention = 7 * 24 * time.Hour
 const openRouterVideoHistoryObjectPrefix = "codex2api/video-history/"
+const (
+	VideoGenerationProviderOpenRouter       = "openrouter"
+	VideoGenerationProviderMetaAPI          = "meta_api"
+	VideoGenerationProviderMuseSubscription = "muse_subscription"
+)
 
 // OpenRouterVideoGeneration is the durable metadata for one OpenRouter video
 // job. The MP4 bytes are kept in a private file below the service data dir;
@@ -28,6 +33,7 @@ type OpenRouterVideoGeneration struct {
 	ID              int64      `json:"id"`
 	JobID           string     `json:"job_id"`
 	UserID          int64      `json:"user_id"`
+	Provider        string     `json:"provider"`
 	APIKeyID        int64      `json:"api_key_id,omitempty"`
 	GroupID         int64      `json:"group_id,omitempty"`
 	AccountID       int64      `json:"account_id,omitempty"`
@@ -164,6 +170,9 @@ func (s *OpenRouterVideoHistoryService) Create(ctx context.Context, generation *
 	if strings.TrimSpace(generation.Status) == "" {
 		generation.Status = "pending"
 	}
+	if strings.TrimSpace(generation.Provider) == "" {
+		generation.Provider = VideoGenerationProviderOpenRouter
+	}
 	return s.repo.CreateOpenRouterVideoGeneration(ctx, generation)
 }
 
@@ -233,6 +242,13 @@ func (s *OpenRouterVideoHistoryService) GetByID(ctx context.Context, id int64) (
 		return nil, errors.New("openrouter video history service is unavailable")
 	}
 	return s.repo.GetOpenRouterVideoGenerationByID(ctx, id)
+}
+
+func (s *OpenRouterVideoHistoryService) GetByJobID(ctx context.Context, jobID string) (*OpenRouterVideoGeneration, error) {
+	if s == nil || s.repo == nil {
+		return nil, errors.New("openrouter video history service is unavailable")
+	}
+	return s.repo.GetOpenRouterVideoGenerationByJobID(ctx, jobID)
 }
 
 func (s *OpenRouterVideoHistoryService) Delete(ctx context.Context, id int64) (*OpenRouterVideoGeneration, error) {

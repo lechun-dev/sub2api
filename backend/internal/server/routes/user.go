@@ -98,6 +98,15 @@ func RegisterUserRoutes(
 			videoHistory.DELETE("/:id", h.OpenAIGateway.OpenRouterVideoHistoryDelete)
 			videoHistory.GET("/:id/content", h.OpenAIGateway.OpenRouterVideoHistoryContent)
 		}
+		// Direct Muse video modes: Meta Model API (pay-as-you-go API key) and
+		// the muse.ai subscription sidecar (muse2api). Provider is a query param.
+		museVideo := authenticated.Group("/muse-video")
+		{
+			museVideo.GET("/models", h.OpenAIGateway.MuseVideoModels)
+			museVideo.POST("/videos", h.OpenAIGateway.MuseVideoCreate)
+			museVideo.GET("/videos/:id", h.OpenAIGateway.MuseVideoStatus)
+			museVideo.GET("/videos/:id/content", h.OpenAIGateway.MuseVideoContent)
+		}
 
 		// 用户可用分组（非管理员接口）
 		groups := authenticated.Group("/groups")

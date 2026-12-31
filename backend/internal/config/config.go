@@ -110,6 +110,7 @@ type Config struct {
 	Idempotency             IdempotencyConfig             `mapstructure:"idempotency"`
 	BatchImage              BatchImageConfig              `mapstructure:"batch_image"`
 	ImageStorage            ImageStorageConfig            `mapstructure:"image_storage"`
+	MuseVideo               MuseVideoConfig               `mapstructure:"muse_video"`
 	Plugins                 PluginConfig                  `mapstructure:"plugins"`
 	ConversationArchive     ConversationArchiveConfig     `mapstructure:"conversation_archive"`
 
@@ -348,6 +349,17 @@ type ImageStorageConfig struct {
 	PublicBaseURL   string `mapstructure:"public_base_url"`      // 配了则返回 public_base_url/key 直链；否则 presigned
 	PresignExpiry   int    `mapstructure:"presign_expiry_hours"` // public_base_url 为空时的 presigned 过期时长(小时)
 	MaxDownloadByte int64  `mapstructure:"max_download_bytes"`   // 下载上游 url 图片的字节上限
+}
+
+// MuseVideoConfig configures the two direct non-OpenRouter video modes:
+// Meta Model API (pay-as-you-go API key) and the muse.ai subscription sidecar
+// (an existing muse2api deployment that holds browser subscription cookies).
+type MuseVideoConfig struct {
+	MetaAPIKey          string `mapstructure:"meta_api_key"`
+	MetaBaseURL         string `mapstructure:"meta_base_url"`
+	MetaProxyURL        string `mapstructure:"meta_proxy_url"`
+	SubscriptionBaseURL string `mapstructure:"subscription_base_url"`
+	SubscriptionAPIKey  string `mapstructure:"subscription_api_key"`
 }
 
 // IsConfigured 检查对象存储必要字段是否已配置
@@ -2485,6 +2497,12 @@ func setDefaults() {
 	viper.SetDefault("image_storage.access_key_id", "")
 	viper.SetDefault("image_storage.secret_access_key", "")
 	viper.SetDefault("image_storage.public_base_url", "")
+
+	viper.SetDefault("muse_video.meta_api_key", "")
+	viper.SetDefault("muse_video.meta_base_url", "https://api.meta.ai")
+	viper.SetDefault("muse_video.meta_proxy_url", "")
+	viper.SetDefault("muse_video.subscription_base_url", "")
+	viper.SetDefault("muse_video.subscription_api_key", "")
 
 	// Ops (vNext)
 	viper.SetDefault("ops.enabled", true)
