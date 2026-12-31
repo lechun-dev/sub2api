@@ -38,6 +38,7 @@ type ImageStorageSettings struct {
 
 	// 以下仅在 ReuseBackupS3 为假时使用
 	Endpoint        string `json:"endpoint"`
+	PublicEndpoint  string `json:"public_endpoint"`
 	Region          string `json:"region"`
 	AccessKeyID     string `json:"access_key_id"`
 	SecretAccessKey string `json:"secret_access_key,omitempty"` //nolint:revive // field name follows AWS convention
@@ -246,6 +247,7 @@ func (s *ImageStorageSettingService) toImageStorageConfig(ctx context.Context, i
 		PresignExpiry:   in.PresignExpiry,
 		MaxDownloadByte: in.MaxDownloadBytes,
 		Endpoint:        in.Endpoint,
+		PublicEndpoint:  in.PublicEndpoint,
 		Region:          in.Region,
 		AccessKeyID:     in.AccessKeyID,
 		SecretAccessKey: in.SecretAccessKey,
@@ -313,6 +315,7 @@ func settingsFromConfig(cfg config.ImageStorageConfig) *ImageStorageSettings {
 		PresignExpiry:    cfg.PresignExpiry,
 		MaxDownloadBytes: cfg.MaxDownloadByte,
 		Endpoint:         cfg.Endpoint,
+		PublicEndpoint:   cfg.PublicEndpoint,
 		Region:           cfg.Region,
 		AccessKeyID:      cfg.AccessKeyID,
 		SecretAccessKey:  cfg.SecretAccessKey,
@@ -323,6 +326,7 @@ func settingsFromConfig(cfg config.ImageStorageConfig) *ImageStorageSettings {
 func normalizeImageStorageSettings(in *ImageStorageSettings) {
 	in.Bucket = strings.TrimSpace(in.Bucket)
 	in.Endpoint = strings.TrimSpace(in.Endpoint)
+	in.PublicEndpoint = strings.TrimSpace(in.PublicEndpoint)
 	in.Region = strings.TrimSpace(in.Region)
 	in.AccessKeyID = strings.TrimSpace(in.AccessKeyID)
 	in.SecretAccessKey = strings.TrimSpace(in.SecretAccessKey)

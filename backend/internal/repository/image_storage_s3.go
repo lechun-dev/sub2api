@@ -17,7 +17,8 @@ import (
 
 // S3ImageStorage 用 S3 兼容对象存储实现 service.ImageStorage。
 type S3ImageStorage struct {
-	client        *s3.Client
+	client        *s3.Client // server-side Put/Get/Delete (may use a private/internal endpoint)
+	presignClient *s3.Client // client-facing presigned URL (may use a public endpoint)
 	bucket        string
 	publicBaseURL string
 	presignExpiry time.Duration
@@ -38,6 +39,19 @@ func NewS3ImageStorage(ctx context.Context, cfg *config.ImageStorageConfig) (*S3
 	if err != nil {
 		return nil, err
 	}
+	presignClient := client
+	if strings.TrimSpace(cfg.PublicEndpoint) != "" && cfg.PublicEndpoint != cfg.Endpoint {
+		presignClient, err = newS3Client(ctx, s3ClientParams{
+			Endpoint:        cfg.PublicEndpoint,
+			Region:          cfg.Region,
+			AccessKeyID:     cfg.AccessKeyID,
+			SecretAccessKey: cfg.SecretAccessKey,
+			ForcePathStyle:  cfg.ForcePathStyle,
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
 
 	expiry := time.Duration(cfg.PresignExpiry) * time.Hour
 	if expiry <= 0 {
@@ -46,6 +60,7 @@ func NewS3ImageStorage(ctx context.Context, cfg *config.ImageStorageConfig) (*S3
 
 	return &S3ImageStorage{
 		client:        client,
+		presignClient: presignClient,
 		bucket:        cfg.Bucket,
 		publicBaseURL: strings.TrimRight(cfg.PublicBaseURL, "/"),
 		presignExpiry: expiry,
@@ -70,7 +85,7 @@ func (s *S3ImageStorage) Save(ctx context.Context, key, contentType string, data
 		return s.publicBaseURL + "/" + strings.TrimLeft(key, "/"), nil
 	}
 
-	presignClient := s3.NewPresignClient(s.client)
+	presignClient := s3.NewPresignClient(s.presignClient)
 	result, err := presignClient.PresignGetObject(ctx, &s3.GetObjectInput{
 		Bucket: &s.bucket,
 		Key:    &key,

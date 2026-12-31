@@ -96,6 +96,10 @@
               <input v-model="imageStorageForm.region" class="input w-full" placeholder="auto" />
             </div>
             <div>
+              <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">{{ t('admin.backup.imageStorage.publicEndpoint') }}</label>
+              <input v-model="imageStorageForm.public_endpoint" class="input w-full" :placeholder="t('admin.backup.imageStorage.publicEndpointPlaceholder')" />
+            </div>
+            <div>
               <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">{{ t('admin.backup.s3.accessKeyId') }}</label>
               <input v-model="imageStorageForm.access_key_id" class="input w-full" />
             </div>
@@ -470,6 +474,7 @@ const imageStorageForm = ref<ImageStorageConfig>({
   presign_expiry_hours: 24,
   max_download_bytes: 33554432,
   endpoint: '',
+  public_endpoint: '',
   region: 'auto',
   access_key_id: '',
   secret_access_key: '',

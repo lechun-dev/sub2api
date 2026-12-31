@@ -107,6 +107,7 @@ export interface ImageStorageConfig {
   presign_expiry_hours: number
   max_download_bytes: number
   endpoint: string
+  public_endpoint: string
   region: string
   access_key_id: string
   secret_access_key?: string

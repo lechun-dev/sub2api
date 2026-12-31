@@ -113,6 +113,8 @@ export default {
         prefix: 'Key prefix',
         publicBaseUrl: 'Public base URL',
         publicBaseUrlPlaceholder: 'Leave empty to return presigned links',
+        publicEndpoint: 'Public presign endpoint',
+        publicEndpointPlaceholder: 'Used for presigned links; leave empty to use the endpoint above',
         presignExpiryHours: 'Presigned link TTL (hours)',
         saved: 'Async image object storage saved'
       },

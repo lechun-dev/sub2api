@@ -337,8 +337,9 @@ type BatchImageConfig struct {
 // 异步生图接口整体禁用，避免把上游返回的大 base64 结果塞进 Redis。
 type ImageStorageConfig struct {
 	Enabled         bool   `mapstructure:"enabled"`
-	Endpoint        string `mapstructure:"endpoint"` // e.g. https://<account_id>.r2.cloudflarestorage.com
-	Region          string `mapstructure:"region"`   // R2 用 "auto"
+	Endpoint        string `mapstructure:"endpoint"`        // server-side Put/Get/Delete; e.g. OSS internal endpoint or R2 endpoint
+	PublicEndpoint  string `mapstructure:"public_endpoint"` // public endpoint used only for client-facing presigned URLs; falls back to Endpoint when empty
+	Region          string `mapstructure:"region"`          // R2 用 "auto"
 	Bucket          string `mapstructure:"bucket"`
 	AccessKeyID     string `mapstructure:"access_key_id"`
 	SecretAccessKey string `mapstructure:"secret_access_key"`
@@ -2479,6 +2480,7 @@ func setDefaults() {
 	// via IMAGE_STORAGE_* and never appears in config.yaml would be dropped and
 	// silently disable the whole async image feature.
 	viper.SetDefault("image_storage.endpoint", "")
+	viper.SetDefault("image_storage.public_endpoint", "")
 	viper.SetDefault("image_storage.bucket", "")
 	viper.SetDefault("image_storage.access_key_id", "")
 	viper.SetDefault("image_storage.secret_access_key", "")
