@@ -8,6 +8,7 @@ import {
   defaultVideoResolution,
   extractGatewayErrorMessage,
   formatUsd,
+  isUsableOwnedGroup4VideoKey,
   parseAdvancedVideoParams,
   videoDurationOptions,
   videoJobStatusKey,
@@ -73,6 +74,17 @@ describe('openRouterVideoHelpers', () => {
     expect(formatUsd(0.02)).toBe('$0.02')
     expect(formatUsd(0)).toBe('$0')
     expect(formatUsd(0.00001966)).toBe('$0.00001966')
+  })
+
+  it('only accepts an active group-4 API key owned by the current user', () => {
+    const key = { user_id: 4, group_id: 4, status: 'active', key: 'sk-test' }
+    expect(isUsableOwnedGroup4VideoKey(key, 4)).toBe(true)
+    expect(isUsableOwnedGroup4VideoKey({ ...key, user_id: 5 }, 4)).toBe(false)
+    expect(isUsableOwnedGroup4VideoKey({ ...key, group_id: 2 }, 4)).toBe(false)
+    expect(isUsableOwnedGroup4VideoKey({ ...key, group_id: null }, 4)).toBe(false)
+    expect(isUsableOwnedGroup4VideoKey({ ...key, status: 'inactive' }, 4)).toBe(false)
+    expect(isUsableOwnedGroup4VideoKey({ ...key, key: '   ' }, 4)).toBe(false)
+    expect(isUsableOwnedGroup4VideoKey(null, 4)).toBe(false)
   })
 })
 

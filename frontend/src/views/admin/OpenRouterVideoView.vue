@@ -14,34 +14,65 @@
     </div>
 
     <section class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm dark:border-dark-700 dark:bg-dark-800">
-      <label class="input-label" for="openrouter-video-api-key">
-        {{ t('admin.openRouterVideo.apiKey') }}
-      </label>
-      <div class="mt-2 flex flex-col gap-2 sm:flex-row">
-        <input
-          id="openrouter-video-api-key"
-          v-model.trim="apiKey"
-          class="input min-w-0 flex-1"
-          type="password"
-          autocomplete="off"
-          :placeholder="t('admin.openRouterVideo.apiKeyPlaceholder')"
-          @keyup.enter="loadModels"
-        />
-        <button
-          type="button"
-          class="btn btn-secondary whitespace-nowrap"
-          :disabled="loadingModels"
-          @click="loadModels"
-        >
-          {{ loadingModels ? t('admin.openRouterVideo.loading') : t('admin.openRouterVideo.loadModels') }}
-        </button>
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div class="min-w-0">
+          <p class="text-sm font-medium text-gray-900 dark:text-white">
+            {{ t('admin.openRouterVideo.currentUser', { user: currentUserLabel }) }}
+          </p>
+          <p v-if="loadingCredential" class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+            {{ t('admin.openRouterVideo.loadingCredential') }}
+          </p>
+          <template v-else-if="selectedOwnedKey">
+            <p class="mt-2 text-sm text-gray-700 dark:text-gray-300">
+              {{ t('admin.openRouterVideo.usingOwnedKey', { name: selectedOwnedKey.name, id: selectedOwnedKey.id }) }}
+            </p>
+            <select
+              v-if="ownedGroup4Keys.length > 1"
+              v-model.number="selectedAPIKeyId"
+              class="input mt-2 max-w-md"
+              @change="useSelectedOwnedKey"
+            >
+              <option v-for="key in ownedGroup4Keys" :key="key.id" :value="key.id">
+                {{ key.name }}（#{{ key.id }}）
+              </option>
+            </select>
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              {{ t('admin.openRouterVideo.ownedKeyHint') }}
+            </p>
+          </template>
+          <template v-else>
+            <p class="mt-2 text-sm text-amber-600 dark:text-amber-400">
+              {{ t('admin.openRouterVideo.noOwnedKey', { user: currentUserLabel }) }}
+            </p>
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              {{ t('admin.openRouterVideo.noOwnedKeyHint') }}
+            </p>
+          </template>
+          <p v-if="models.length" class="mt-2 text-xs text-emerald-600 dark:text-emerald-400">
+            {{ t('admin.openRouterVideo.modelsLoaded', { count: models.length }) }}
+          </p>
+        </div>
+        <div class="flex shrink-0 flex-wrap gap-2">
+          <button
+            v-if="!loadingCredential && selectedOwnedKey"
+            type="button"
+            class="btn btn-secondary whitespace-nowrap"
+            :disabled="loadingModels"
+            @click="initializeFromCurrentUser"
+          >
+            {{ loadingModels ? t('admin.openRouterVideo.loading') : t('admin.openRouterVideo.refreshModels') }}
+          </button>
+          <button
+            v-if="!loadingCredential && !selectedOwnedKey"
+            type="button"
+            class="btn btn-primary whitespace-nowrap"
+            :disabled="creatingCredential"
+            @click="createAndUseOwnedKey"
+          >
+            {{ creatingCredential ? t('admin.openRouterVideo.creatingOwnedKey') : t('admin.openRouterVideo.createOwnedKey') }}
+          </button>
+        </div>
       </div>
-      <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
-        {{ t('admin.openRouterVideo.apiKeyHint') }}
-      </p>
-      <p v-if="models.length" class="mt-1 text-xs text-emerald-600 dark:text-emerald-400">
-        {{ t('admin.openRouterVideo.modelsLoaded', { count: models.length }) }}
-      </p>
     </section>
 
     <section class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm dark:border-dark-700 dark:bg-dark-800">
@@ -265,7 +296,10 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { adminAPI } from '@/api/admin'
 import { buildGatewayUrl } from '@/api/url'
+import { useAuthStore } from '@/stores'
+import type { ApiKey } from '@/types'
 import {
   buildVideoRequestBody,
   defaultVideoAspectRatio,
@@ -273,6 +307,7 @@ import {
   defaultVideoResolution,
   extractGatewayErrorMessage,
   formatUsd,
+  isUsableOwnedGroup4VideoKey,
   parseAdvancedVideoParams,
   terminalVideoJobStatuses,
   videoDurationOptions,
@@ -282,11 +317,15 @@ import type { OpenRouterVideoJob, OpenRouterVideoModel } from './openRouterVideo
 
 const { t } = useI18n()
 
-const API_KEY_STORAGE = 'sub2api.openRouterVideo.apiKey'
+const authStore = useAuthStore()
 const POLL_INTERVAL_MS = 5000
 const advancedPlaceholderExample = '{"generate_audio": false}'
 
 const apiKey = ref('')
+const ownedGroup4Keys = ref<ApiKey[]>([])
+const selectedAPIKeyId = ref<number | null>(null)
+const loadingCredential = ref(false)
+const creatingCredential = ref(false)
 const models = ref<OpenRouterVideoModel[]>([])
 const selectedModelId = ref('')
 const prompt = ref('')
@@ -317,6 +356,12 @@ interface GatewayRequestInit {
 
 const selectedModel = computed(
   () => models.value.find((model) => model.id === selectedModelId.value) ?? null,
+)
+const currentUserLabel = computed(
+  () => authStore.user?.username || authStore.user?.email || (authStore.user ? `#${authStore.user.id}` : ''),
+)
+const selectedOwnedKey = computed(
+  () => ownedGroup4Keys.value.find((key) => key.id === selectedAPIKeyId.value) ?? null,
 )
 const resolutionOptions = computed(() => selectedModel.value?.supported_resolutions ?? [])
 const durationOptions = computed(() => videoDurationOptions(selectedModel.value))
@@ -428,6 +473,108 @@ function jobPath(jobID: string): string {
   return `/v1/videos/${encodeURIComponent(jobID)}`
 }
 
+function newIssueOperationKey(): string {
+  try {
+    return globalThis.crypto.randomUUID()
+  } catch {
+    return `openrouter-video-key-${Date.now()}-${Math.random().toString(36).slice(2)}`
+  }
+}
+
+async function loadOwnedGroup4Keys(): Promise<void> {
+  const user = authStore.user
+  if (!user) {
+    ownedGroup4Keys.value = []
+    return
+  }
+  const collected: ApiKey[] = []
+  for (let page = 1; page <= 50; page += 1) {
+    const response = await adminAPI.apiKeys.listAdminAPIKeys(page, 100, {
+      group_id: 4,
+      status: 'active',
+    })
+    const items = response.items ?? []
+    collected.push(...items.filter((key) => isUsableOwnedGroup4VideoKey(key, user.id)))
+    if (page >= (response.pages || 1) || items.length === 0) break
+  }
+  ownedGroup4Keys.value = collected.sort((a, b) => b.id - a.id)
+}
+
+async function initializeFromCurrentUser(): Promise<void> {
+  if (loadingCredential.value) return
+  if (!authStore.user) {
+    errorMessage.value = t('admin.openRouterVideo.currentUserMissing')
+    return
+  }
+  loadingCredential.value = true
+  errorMessage.value = ''
+  try {
+    await loadOwnedGroup4Keys()
+    if (!ownedGroup4Keys.value.length) {
+      apiKey.value = ''
+      selectedAPIKeyId.value = null
+      models.value = []
+      selectedModelId.value = ''
+      return
+    }
+    const selected =
+      ownedGroup4Keys.value.find((key) => key.id === selectedAPIKeyId.value) ??
+      ownedGroup4Keys.value[0]
+    selectedAPIKeyId.value = selected.id
+    apiKey.value = selected.key
+    await loadModels()
+  } catch (error) {
+    errorMessage.value = errorText(error)
+  } finally {
+    loadingCredential.value = false
+  }
+}
+
+async function useSelectedOwnedKey(): Promise<void> {
+  const key = selectedOwnedKey.value
+  if (!key) return
+  apiKey.value = key.key
+  await loadModels()
+}
+
+async function createAndUseOwnedKey(): Promise<void> {
+  if (creatingCredential.value) return
+  const user = authStore.user
+  if (!user) {
+    errorMessage.value = t('admin.openRouterVideo.currentUserMissing')
+    return
+  }
+  creatingCredential.value = true
+  errorMessage.value = ''
+  try {
+    const result = await adminAPI.apiKeys.issueAPIKey(
+      {
+        user_id: user.id,
+        name: 'OpenRouter 视频页面',
+        group_id: 4,
+      },
+      newIssueOperationKey(),
+    )
+    const created = result.api_key
+    const createdKey = result.plaintext_key || created?.key || ''
+    if (created?.id && createdKey) {
+      ownedGroup4Keys.value = [
+        created,
+        ...ownedGroup4Keys.value.filter((key) => key.id !== created.id),
+      ]
+      selectedAPIKeyId.value = created.id
+      apiKey.value = createdKey
+      await loadModels()
+      return
+    }
+    await initializeFromCurrentUser()
+  } catch (error) {
+    errorMessage.value = errorText(error)
+  } finally {
+    creatingCredential.value = false
+  }
+}
+
 async function loadModels(): Promise<void> {
   if (!apiKey.value.trim()) {
     errorMessage.value = t('admin.openRouterVideo.apiKeyRequired')
@@ -444,7 +591,6 @@ async function loadModels(): Promise<void> {
       return
     }
     models.value = list
-    localStorage.setItem(API_KEY_STORAGE, apiKey.value.trim())
     if (!list.some((model) => model.id === selectedModelId.value)) {
       selectedModelId.value =
         list.find((model) => model.id === 'meta/muse-video-2')?.id ?? list[0].id
@@ -573,11 +719,7 @@ watch(selectedModel, (model) => {
 })
 
 onMounted(() => {
-  const savedKey = localStorage.getItem(API_KEY_STORAGE)
-  if (savedKey) {
-    apiKey.value = savedKey
-    void loadModels()
-  }
+  void initializeFromCurrentUser()
 })
 
 onBeforeUnmount(() => {

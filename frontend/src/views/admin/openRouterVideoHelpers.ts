@@ -137,3 +137,24 @@ export function formatUsd(value: number): string {
   if (value === 0) return '$0'
   return `$${value.toFixed(8).replace(/0+$/, '').replace(/\.$/, '')}`
 }
+
+export interface OwnedVideoAPIKeyLike {
+  user_id: number
+  group_id: number | null
+  status: string
+  key: string
+}
+
+export function isUsableOwnedGroup4VideoKey(
+  key: OwnedVideoAPIKeyLike | null | undefined,
+  userID: number,
+): boolean {
+  return (
+    !!key &&
+    key.user_id === userID &&
+    key.group_id === 4 &&
+    key.status === 'active' &&
+    typeof key.key === 'string' &&
+    key.key.trim().length > 0
+  )
+}
