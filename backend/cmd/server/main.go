@@ -225,6 +225,13 @@ func runMainServer(rt *graceful.Runtime) {
 	}
 
 	serveErrCh := startHTTPServer(app.Server, rt.Listener())
+	if app.VideoHistory != nil {
+		if workerBaseURL := localServerBaseURL(app.Server.Addr); workerBaseURL != "" {
+			go app.VideoHistory.StartWorker(context.Background(), workerBaseURL)
+		} else {
+			log.Printf("Video history worker not started: could not resolve local server address %q", app.Server.Addr)
+		}
+	}
 	if err := rt.NotifyReady(); err != nil {
 		log.Printf("Warning: failed to notify supervisor of readiness: %v", err)
 	}
@@ -266,6 +273,17 @@ func startHTTPServer(server *http.Server, inherited net.Listener) <-chan error {
 		close(errCh)
 	}()
 	return errCh
+}
+
+func localServerBaseURL(addr string) string {
+	host, port, err := net.SplitHostPort(strings.TrimSpace(addr))
+	if err != nil || port == "" {
+		return ""
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "127.0.0.1"
+	}
+	return "http://" + net.JoinHostPort(host, port)
 }
 
 func waitShutdownChan(rt *graceful.Runtime) <-chan graceful.ShutdownSignal {

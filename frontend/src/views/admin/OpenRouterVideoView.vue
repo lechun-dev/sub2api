@@ -280,7 +280,85 @@
         <summary class="cursor-pointer">{{ t('admin.openRouterVideo.rawResponse') }}</summary>
         <pre class="mt-2 overflow-x-auto rounded-lg bg-gray-50 p-3 dark:bg-dark-900">{{ JSON.stringify(job, null, 2) }}</pre>
       </details>
-      </section>
+    </section>
+
+    <section class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm dark:border-dark-700 dark:bg-dark-800">
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div class="min-w-0">
+          <h2 class="text-base font-semibold text-gray-900 dark:text-white">
+            {{ t('admin.openRouterVideo.historyTitle') }}
+          </h2>
+          <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+            {{ t('admin.openRouterVideo.historyHint') }}
+          </p>
+        </div>
+        <div class="flex shrink-0 flex-wrap items-center gap-3">
+          <label v-if="authStore.isAdmin" class="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-300">
+            <input v-model="historyIncludeAll" type="checkbox" :disabled="historyLoading" @change="loadHistory" />
+            {{ t('admin.openRouterVideo.historyViewAll') }}
+          </label>
+          <button type="button" class="btn btn-secondary" :disabled="historyLoading" @click="loadHistory">
+            {{ t('admin.openRouterVideo.historyRefresh') }}
+          </button>
+        </div>
+      </div>
+
+      <p v-if="historyError" class="mt-3 break-words text-xs text-red-600 dark:text-red-400">
+        {{ historyError }}
+      </p>
+      <div v-if="historyLoading" class="mt-4 text-sm text-gray-500 dark:text-gray-400">
+        {{ t('admin.openRouterVideo.historyLoading') }}
+      </div>
+      <p v-else-if="!historyItems.length" class="mt-4 text-sm text-gray-500 dark:text-gray-400">
+        {{ t('admin.openRouterVideo.historyEmpty') }}
+      </p>
+      <ul v-else class="mt-4 divide-y divide-gray-200 dark:divide-dark-700">
+        <li v-for="item in historyItems" :key="item.id" class="py-4 first:pt-0 last:pb-0">
+          <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-center gap-2 text-sm">
+                <span class="font-medium text-gray-900 dark:text-white">{{ item.model }}</span>
+                <span class="rounded bg-gray-100 px-2 py-0.5 text-xs text-gray-600 dark:bg-dark-700 dark:text-gray-300">
+                  {{ historyStatusText(item.status) }}
+                </span>
+                <span v-if="item.usage_cost !== null" class="font-semibold text-gray-900 dark:text-white">
+                  {{ formatUsd(item.usage_cost) }}
+                </span>
+              </div>
+              <p class="mt-1 break-words text-sm text-gray-700 dark:text-gray-300">
+                {{ item.prompt || t('admin.openRouterVideo.historyPromptEmpty') }}
+              </p>
+              <div class="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
+                <span v-if="historyMeta(item)">{{ historyMeta(item) }}</span>
+                <span>{{ t('admin.openRouterVideo.historyCreatedAt') }}: {{ formatHistoryDate(item.created_at) }}</span>
+                <span v-if="historyIncludeAll && authStore.isAdmin">
+                  {{ t('admin.openRouterVideo.historyOwner') }}: {{ item.owner_label || `#${item.user_id}` }}
+                </span>
+              </div>
+              <p v-if="item.file_expired" class="mt-1 text-xs text-amber-600 dark:text-amber-400">
+                {{ t('admin.openRouterVideo.historyFileExpired') }}
+              </p>
+              <p v-else-if="item.error_message" class="mt-1 break-words text-xs text-red-600 dark:text-red-400">
+                {{ item.error_message }}
+              </p>
+            </div>
+            <div class="flex shrink-0 flex-wrap gap-2">
+              <button type="button" class="btn btn-secondary" :disabled="videoLoading" @click="openHistoryItem(item)">
+                {{ t('admin.openRouterVideo.historyView') }}
+              </button>
+              <button
+                type="button"
+                class="btn btn-secondary"
+                :disabled="historyDeletingId === item.id"
+                @click="deleteHistoryItem(item)"
+              >
+                {{ historyDeletingId === item.id ? t('admin.openRouterVideo.historyDeleting') : t('admin.openRouterVideo.historyDelete') }}
+              </button>
+            </div>
+          </div>
+        </li>
+      </ul>
+    </section>
     </div>
   </AppLayout>
 </template>
@@ -290,6 +368,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { keysAPI } from '@/api'
+import { apiClient } from '@/api/client'
 import { buildGatewayUrl } from '@/api/url'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import { useAuthStore } from '@/stores'
@@ -307,7 +386,11 @@ import {
   videoDurationOptions,
   videoJobStatusKey,
 } from './openRouterVideoHelpers'
-import type { OpenRouterVideoJob, OpenRouterVideoModel } from './openRouterVideoHelpers'
+import type {
+  OpenRouterVideoHistoryItem,
+  OpenRouterVideoJob,
+  OpenRouterVideoModel,
+} from './openRouterVideoHelpers'
 
 const { t } = useI18n()
 
@@ -336,6 +419,11 @@ const errorMessage = ref('')
 const videoURL = ref('')
 const videoBytes = ref<number | null>(null)
 const videoLoading = ref(false)
+const historyItems = ref<OpenRouterVideoHistoryItem[]>([])
+const historyLoading = ref(false)
+const historyError = ref('')
+const historyIncludeAll = ref(false)
+const historyDeletingId = ref<number | null>(null)
 
 const isPolling = ref(false)
 const elapsedSeconds = ref(0)
@@ -379,8 +467,32 @@ const errorTextFromJob = computed(() => {
     : JSON.stringify(job.value.error)
 })
 
+function historyStatusText(status?: string): string {
+  if (!status) return ''
+  const key = videoJobStatusKey(status)
+  const known = new Set(['pending', 'inProgress', 'completed', 'failed', 'cancelled', 'expired'])
+  return known.has(key) ? t(`admin.openRouterVideo.${key}`) : status
+}
+
+function historyMeta(item: OpenRouterVideoHistoryItem): string {
+  const parts: string[] = []
+  if (item.resolution) parts.push(item.resolution)
+  if (item.duration_seconds > 0) parts.push(t('admin.openRouterVideo.historyDuration', { seconds: item.duration_seconds }))
+  if (item.aspect_ratio) parts.push(item.aspect_ratio)
+  return parts.join(' · ')
+}
+
+function formatHistoryDate(value: string): string {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString()
+}
+
 function errorText(error: unknown): string {
   if (error instanceof Error && error.message) return error.message
+  if (error && typeof error === 'object' && 'message' in error) {
+    const message = (error as { message?: unknown }).message
+    if (typeof message === 'string' && message) return message
+  }
   return String(error)
 }
 
@@ -427,6 +539,7 @@ async function pollLoop(jobID: string, generation: number): Promise<void> {
       }
       if (result.status && terminalVideoJobStatuses.has(result.status)) {
         cancelPolling()
+        void loadHistory()
         return
       }
     }
@@ -592,6 +705,7 @@ async function refreshStatus(): Promise<void> {
     job.value = result
     if (result.status === 'completed') await loadVideo(jobId.value)
     else if (!result.status || !terminalVideoJobStatuses.has(result.status)) startPolling(jobId.value)
+    else void loadHistory()
   } catch (error) {
     errorMessage.value = errorText(error)
   }
@@ -646,6 +760,7 @@ async function submitVideo(): Promise<void> {
     if (!result.id) throw new Error(t('admin.openRouterVideo.requestFailed', { status: 'invalid response' }))
     jobId.value = result.id
     job.value = result
+    void loadHistory()
     if (result.status === 'completed') await loadVideo(result.id)
     else if (!result.status || !terminalVideoJobStatuses.has(result.status)) startPolling(result.id)
   } catch (error) {
@@ -679,10 +794,112 @@ async function loadVideo(jobID: string): Promise<void> {
     clearVideo()
     videoURL.value = URL.createObjectURL(blob)
     videoBytes.value = blob.size
+    void loadHistory()
   } catch (error) {
     errorMessage.value = errorText(error)
   } finally {
     videoLoading.value = false
+  }
+}
+
+function historyJobFromItem(item: OpenRouterVideoHistoryItem): OpenRouterVideoJob {
+  return {
+    id: item.job_id,
+    status: item.status,
+    model: item.model,
+    usage: item.usage_cost === null ? null : { cost: item.usage_cost },
+    error: item.error_message || undefined,
+  }
+}
+
+async function loadHistory(): Promise<void> {
+  if (!authStore.user) {
+    historyItems.value = []
+    return
+  }
+  historyLoading.value = true
+  historyError.value = ''
+  try {
+    const params: Record<string, string | number> = { page: 1, page_size: 20 }
+    if (authStore.isAdmin && historyIncludeAll.value) params.scope = 'all'
+    const { data } = await apiClient.get<{ items?: OpenRouterVideoHistoryItem[] }>(
+      '/openrouter-video/history',
+      { params },
+    )
+    historyItems.value = Array.isArray(data?.items) ? data.items : []
+    if (!jobId.value && apiKey.value.trim() && !historyIncludeAll.value) {
+      const pending = historyItems.value.find(
+        (item) => !item.status || !terminalVideoJobStatuses.has(item.status),
+      )
+      if (pending) await openHistoryItem(pending)
+    }
+  } catch (error) {
+    historyError.value = errorText(error) || t('admin.openRouterVideo.historyLoadFailed')
+  } finally {
+    historyLoading.value = false
+  }
+}
+
+async function loadHistoryVideo(item: OpenRouterVideoHistoryItem): Promise<void> {
+  videoLoading.value = true
+  errorMessage.value = ''
+  try {
+    const response = await apiClient.get<Blob>(
+      `/openrouter-video/history/${item.id}/content`,
+      { responseType: 'blob' },
+    )
+    const blob = response.data
+    clearVideo()
+    videoURL.value = URL.createObjectURL(blob)
+    videoBytes.value = blob.size
+  } catch (error) {
+    errorMessage.value = `${t('admin.openRouterVideo.historyDownloadFailed')}: ${errorText(error)}`
+  } finally {
+    videoLoading.value = false
+  }
+}
+
+async function openHistoryItem(item: OpenRouterVideoHistoryItem): Promise<void> {
+  cancelPolling()
+  clearVideo()
+  errorMessage.value = ''
+  jobId.value = item.job_id
+  job.value = historyJobFromItem(item)
+  if (item.has_file) {
+    await loadHistoryVideo(item)
+    return
+  }
+  if (!item.status || !terminalVideoJobStatuses.has(item.status)) {
+    startPolling(item.job_id)
+    return
+  }
+  if (item.status === 'completed') {
+    if (item.file_expired) {
+      errorMessage.value = t('admin.openRouterVideo.historyFileExpired')
+      return
+    }
+    await loadVideo(item.job_id)
+    void loadHistory()
+  }
+}
+
+async function deleteHistoryItem(item: OpenRouterVideoHistoryItem): Promise<void> {
+  if (!window.confirm(t('admin.openRouterVideo.historyDeleteConfirm'))) return
+  historyDeletingId.value = item.id
+  historyError.value = ''
+  try {
+    await apiClient.delete(`/openrouter-video/history/${item.id}`)
+    historyItems.value = historyItems.value.filter((row) => row.id !== item.id)
+    if (jobId.value === item.job_id) {
+      cancelPolling()
+      clearVideo()
+      jobId.value = ''
+      job.value = null
+    }
+  } catch (error) {
+    historyError.value = `${t('admin.openRouterVideo.historyDeleteFailed')}: ${errorText(error)}`
+  } finally {
+    historyDeletingId.value = null
   }
 }
 
@@ -700,8 +917,9 @@ watch(selectedModel, (model) => {
   aspectRatio.value = defaultVideoAspectRatio(model)
 })
 
-onMounted(() => {
-  void initializeFromCurrentUser()
+onMounted(async () => {
+  await initializeFromCurrentUser()
+  await loadHistory()
 })
 
 onBeforeUnmount(() => {

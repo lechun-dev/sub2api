@@ -1477,7 +1477,13 @@ func writeGrokMediaContentResponse(c *gin.Context, resp *http.Response) error {
 	}
 	c.Status(resp.StatusCode)
 	MarkResponseCommitted(c)
-	_, err := io.Copy(c.Writer, resp.Body)
+	dst := io.Writer(c.Writer)
+	if c.Request != nil {
+		if sink := openRouterVideoContentSinkFromContext(c.Request.Context()); sink != nil {
+			dst = io.MultiWriter(c.Writer, sink)
+		}
+	}
+	_, err := io.Copy(dst, resp.Body)
 	return err
 }
 

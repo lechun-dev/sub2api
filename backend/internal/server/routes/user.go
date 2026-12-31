@@ -89,6 +89,15 @@ func RegisterUserRoutes(
 			keys.PUT("/:id", middleware.AdminOnly(), h.APIKey.Update)
 			keys.DELETE("/:id", middleware.AdminOnly(), h.APIKey.Delete)
 		}
+		// OpenRouter video generation history (current user by default; admin may
+		// pass scope=all). Video files are served only through the authenticated
+		// content route, never from a public directory.
+		videoHistory := authenticated.Group("/openrouter-video/history")
+		{
+			videoHistory.GET("", h.OpenAIGateway.OpenRouterVideoHistoryList)
+			videoHistory.DELETE("/:id", h.OpenAIGateway.OpenRouterVideoHistoryDelete)
+			videoHistory.GET("/:id/content", h.OpenAIGateway.OpenRouterVideoHistoryContent)
+		}
 
 		// 用户可用分组（非管理员接口）
 		groups := authenticated.Group("/groups")

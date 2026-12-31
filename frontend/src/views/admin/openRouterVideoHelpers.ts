@@ -21,6 +21,28 @@ export interface OpenRouterVideoJob {
   [key: string]: unknown
 }
 
+export interface OpenRouterVideoHistoryItem {
+  id: number
+  job_id: string
+  user_id: number
+  owner_label?: string
+  model: string
+  prompt: string
+  resolution: string
+  duration_seconds: number
+  aspect_ratio: string
+  status: string
+  usage_cost: number | null
+  error_message?: string
+  has_file: boolean
+  file_expired?: boolean
+  file_size: number
+  created_at: string
+  updated_at: string
+  completed_at?: string | null
+  expires_at: string
+}
+
 export const terminalVideoJobStatuses = new Set([
   'completed',
   'failed',

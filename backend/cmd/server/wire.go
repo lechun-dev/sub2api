@@ -36,6 +36,7 @@ type Application struct {
 	Server        *http.Server
 	PromptAudit   *securityaudit.PromptService
 	PluginManager *service.PluginManager
+	VideoHistory  *service.OpenRouterVideoHistoryService
 	Lifecycle     *AppLifecycle
 	Cleanup       func()
 }

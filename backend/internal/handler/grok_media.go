@@ -400,16 +400,51 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 		service.SetOpsLatencyMs(c, service.OpsRoutingLatencyMsKey, time.Since(routingStart).Milliseconds())
 		forwardStart := time.Now()
 		writerSizeBeforeForward := c.Writer.Size()
+		forwardCtx := requestCtx
+		var videoCapture *service.OpenRouterVideoContentCapture
+		var requestCtxBeforeCapture context.Context
+		if endpoint == service.OpenRouterVideoEndpointContent && h.openRouterVideoHistory != nil &&
+			strings.TrimSpace(c.GetHeader("Range")) == "" {
+			index := strings.TrimSpace(c.Query("index"))
+			if index == "" || index == "0" {
+				capture, captureErr := h.openRouterVideoHistory.BeginContentCapture(requestCtx, requestID)
+				if captureErr != nil {
+					reqLog.Warn("grok_media.video_history_capture_start_failed",
+						zap.String("request_id", requestID),
+						zap.Error(captureErr),
+					)
+				} else if capture != nil {
+					videoCapture = capture
+					forwardCtx = service.WithOpenRouterVideoContentSink(forwardCtx, videoCapture)
+					requestCtxBeforeCapture = c.Request.Context()
+					c.Request = c.Request.WithContext(forwardCtx)
+				}
+			}
+		}
 		result, err := func() (*service.OpenAIForwardResult, error) {
 			defer releaseAccount()
 			if endpoint.IsSeedance() {
 				return h.gatewayService.ForwardSeedance(requestCtx, c, account, endpoint, requestID, body)
 			}
 			if endpoint.IsOpenRouterVideo() {
-				return h.gatewayService.ForwardOpenRouterVideo(requestCtx, c, account, endpoint, requestID, body)
+				return h.gatewayService.ForwardOpenRouterVideo(forwardCtx, c, account, endpoint, requestID, body)
 			}
 			return h.gatewayService.ForwardGrokMedia(requestCtx, c, account, endpoint, requestID, body, contentType)
 		}()
+		if videoCapture != nil {
+			c.Request = c.Request.WithContext(requestCtxBeforeCapture)
+			if err == nil {
+				if commitErr := videoCapture.Commit(requestCtx, c.Writer.Header().Get("Content-Type")); commitErr != nil {
+					reqLog.Warn("grok_media.video_history_capture_commit_failed",
+						zap.String("request_id", requestID),
+						zap.Error(commitErr),
+					)
+				}
+			} else {
+				videoCapture.Abort()
+			}
+			videoCapture = nil
+		}
 
 		forwardDurationMs := time.Since(forwardStart).Milliseconds()
 		upstreamLatencyMs, _ := getContextInt64(c, service.OpsUpstreamLatencyMsKey)
@@ -541,6 +576,16 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 					)
 				}
 			}
+			if endpoint == service.OpenRouterVideoEndpointCreate {
+				if historyErr := h.recordOpenRouterVideoHistoryCreated(
+					requestCtx, requestInfo, result, apiKey, subject, account,
+				); historyErr != nil {
+					reqLog.Warn("grok_media.video_history_create_failed",
+						zap.String("request_id", result.ResponseID),
+						zap.Error(historyErr),
+					)
+				}
+			}
 		}
 		// Status poll OR content download can observe official done+video.url.
 		// Both paths share the same claim key so the customer is charged once.
@@ -555,6 +600,14 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 			}
 		} else if shouldRecordGrokMediaUsage(endpoint, requestModel, result) {
 			recordGrokMediaUsage(c, h, reqLog, apiKey, subject, subscription, account, result, requestModel, body, requestID)
+		}
+		if endpoint.IsOpenRouterVideoLookup() {
+			if historyErr := h.recordOpenRouterVideoHistoryStatus(requestCtx, requestID, result); historyErr != nil {
+				reqLog.Warn("grok_media.video_history_status_update_failed",
+					zap.String("request_id", requestID),
+					zap.Error(historyErr),
+				)
+			}
 		}
 		reqLog.Debug("grok_media.request_completed",
 			zap.Int64("account_id", account.ID),

@@ -308,6 +308,13 @@ type OpenAIForwardResult struct {
 	ImageSizeBreakdown map[string]int
 	VideoCount         int
 	VideoResolution    string
+	// VideoStatus is the raw asynchronous video job status returned by the
+	// upstream (pending / in_progress / completed / failed / ...). It is used
+	// by the durable OpenRouter video history; existing video endpoints keep
+	// their response contract unchanged.
+	VideoStatus string
+	// VideoErrorMessage is the upstream error text for a terminal video job.
+	VideoErrorMessage string
 	// VideoDurationSeconds 是提交时请求的生成时长（xAI 按输出秒数计费），已归一化到 1-15 秒。
 	VideoDurationSeconds int
 	// VideoUpstreamCostUSD is the authoritative settled cost returned by the

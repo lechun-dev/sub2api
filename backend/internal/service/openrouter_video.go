@@ -229,6 +229,18 @@ func openRouterVideoUsageCost(body []byte) *float64 {
 	return &value
 }
 
+// openRouterVideoJobErrorMessage only reads the structured error field of a
+// status response. A successful status may contain a normal top-level message;
+// that must not become the persisted job error.
+func openRouterVideoJobErrorMessage(body []byte) string {
+	for _, path := range []string{"error.message", "error"} {
+		if msg := strings.TrimSpace(gjson.GetBytes(body, path).String()); msg != "" {
+			return msg
+		}
+	}
+	return ""
+}
+
 // openRouterVideoDefaultBillingResolution 返回 OpenRouter 视频模型未指定 resolution
 // 时的计费默认值。Wan 3.0 官方默认 1080p；Muse Video 2 只支持 720p；Seedance 2.5
 // 未声明默认分辨率，继续由现有 480p 兜底并要求调用方显式传 resolution。
@@ -363,6 +375,7 @@ func (s *OpenAIGatewayService) ForwardOpenRouterVideo(
 		result.Model = requestInfo.Model
 		result.BillingModel = requestInfo.Model
 		result.UpstreamModel = upstreamModel
+		result.VideoStatus = strings.TrimSpace(gjson.GetBytes(respBody, "status").String())
 		resolution := requestInfo.Resolution
 		if strings.TrimSpace(gjson.GetBytes(body, "resolution").String()) == "" {
 			if defaultResolution := openRouterVideoDefaultBillingResolution(upstreamModel); defaultResolution != "" {
@@ -374,6 +387,8 @@ func (s *OpenAIGatewayService) ForwardOpenRouterVideo(
 	}
 	if endpoint == OpenRouterVideoEndpointStatus {
 		result.ResponseID = openRouterVideoResponseID(respBody, requestID)
+		result.VideoStatus = strings.TrimSpace(gjson.GetBytes(respBody, "status").String())
+		result.VideoErrorMessage = openRouterVideoJobErrorMessage(respBody)
 		if openRouterVideoResponseCompleted(respBody) && openRouterVideoResponseHasOutputs(respBody) {
 			result.VideoCount = 1
 		}
@@ -476,6 +491,8 @@ func (s *OpenAIGatewayService) forwardOpenRouterVideoContent(
 		result.VideoCount = 1
 	}
 	result.Model = openRouterVideoModel(statusBody)
+	result.VideoStatus = strings.TrimSpace(gjson.GetBytes(statusBody, "status").String())
+	result.VideoErrorMessage = openRouterVideoJobErrorMessage(statusBody)
 	result.VideoUpstreamCostUSD = openRouterVideoUsageCost(statusBody)
 	return result, nil
 }
