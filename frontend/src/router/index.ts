@@ -504,12 +504,13 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
-    path: '/admin/openrouter-video',
-    name: 'AdminOpenRouterVideo',
+    path: '/openrouter-video',
+    alias: '/admin/openrouter-video',
+    name: 'OpenRouterVideo',
     component: () => import('@/views/admin/OpenRouterVideoView.vue'),
     meta: {
       requiresAuth: true,
-      requiresAdmin: true,
+      requiresAdmin: false,
       title: 'OpenRouter Video',
       titleKey: 'admin.openRouterVideo.title',
       descriptionKey: 'admin.openRouterVideo.description'

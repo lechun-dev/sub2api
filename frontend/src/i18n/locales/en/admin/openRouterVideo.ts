@@ -8,6 +8,8 @@ export default {
     ownedKeyHint: 'No need to paste a key; quota and usage are charged to this key.',
     noOwnedKey: '{user} has no active API key bound to the openrouter group',
     noOwnedKeyHint: 'Use the button to create and bind a group-4 key for the current user, then continue without pasting a key.',
+    noOwnedKeyAdminContact: 'Ask an administrator to create and assign an API key bound to the openrouter group for you.',
+    adminOnlyCreateKey: 'Only an administrator can create an API Key',
     createOwnedKey: 'Create group-4 key',
     creatingOwnedKey: 'Creating...',
     refreshModels: 'Refresh models',

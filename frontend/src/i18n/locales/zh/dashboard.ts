@@ -135,6 +135,8 @@ export default {
     saving: '保存中...',
     noKeysYet: '暂无 API 密钥',
     createFirstKey: '创建您的第一个 API 密钥以开始使用 API。',
+    readOnlyHint: '普通用户只能查看 API 密钥；创建、编辑、删除请联系管理员。',
+    readOnlyEmptyDescription: '请联系管理员为您创建 API 密钥。',
     keyCreatedSuccess: 'API 密钥创建成功',
     keyUpdatedSuccess: 'API 密钥更新成功',
     keyDeletedSuccess: 'API 密钥删除成功',

@@ -6,6 +6,8 @@ import type { ApiKey } from '@/types'
 import { keysAPI } from '@/api'
 import KeysView from '../KeysView.vue'
 
+const authState = vi.hoisted(() => ({ role: 'admin' as 'admin' | 'user' }))
+
 const {
   listKeys,
   updateKey,
@@ -56,6 +58,8 @@ const messages: Record<string, string> = {
   'keys.status.inactive': 'Inactive',
   'keys.status.quota_exhausted': 'Quota exhausted',
   'keys.usage': 'Usage',
+  'keys.readOnlyHint': 'API keys are read-only for this user',
+  'keys.readOnlyEmptyDescription': 'Contact an administrator',
 }
 
 vi.mock('@/api', () => ({
@@ -82,6 +86,13 @@ vi.mock('@/stores/app', () => ({
   useAppStore: () => ({
     showError,
     showSuccess,
+  }),
+}))
+
+vi.mock('@/stores', () => ({
+  useAuthStore: () => ({
+    user: { id: 1, role: authState.role },
+    isAdmin: authState.role === 'admin',
   }),
 }))
 
@@ -271,6 +282,7 @@ const getButtonByText = (wrapper: VueWrapper, text: string) => {
 
 describe('user KeysView column settings', () => {
   beforeEach(() => {
+    authState.role = 'admin'
     localStorage.clear()
 
     listKeys.mockReset()
@@ -793,5 +805,19 @@ describe('user KeysView column settings', () => {
       expect(usage()).not.toContain('$')
       consoleError.mockRestore()
     })
+  })
+
+  it('is read-only for ordinary users', async () => {
+    authState.role = 'user'
+    const wrapper = await mountView()
+
+    expect(wrapper.find('[data-tour="keys-create-btn"]').exists()).toBe(false)
+    const buttons = wrapper.findAll('button').map((button) => button.text())
+    expect(buttons.some((text) => text.includes('common.edit'))).toBe(false)
+    expect(buttons.some((text) => text.includes('common.delete'))).toBe(false)
+    expect(wrapper.findComponent({ name: 'DataTable' }).props('selectable')).toBe(false)
+    expect(wrapper.text()).toContain('API keys are read-only for this user')
+    expect(wrapper.find('button[title="keys.clickToChangeGroup"]').exists()).toBe(false)
+    wrapper.unmount()
   })
 })

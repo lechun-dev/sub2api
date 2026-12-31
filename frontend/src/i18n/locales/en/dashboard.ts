@@ -135,6 +135,8 @@ export default {
     saving: 'Saving...',
     noKeysYet: 'No API keys yet',
     createFirstKey: 'Create your first API key to get started with the API.',
+    readOnlyHint: 'Regular users can view API keys only; contact an administrator to create, edit or delete one.',
+    readOnlyEmptyDescription: 'Contact an administrator to create an API key for you.',
     keyCreatedSuccess: 'API key created successfully',
     keyUpdatedSuccess: 'API key updated successfully',
     keyDeletedSuccess: 'API key deleted successfully',

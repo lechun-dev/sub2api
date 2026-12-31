@@ -45,7 +45,7 @@
               {{ t('admin.openRouterVideo.noOwnedKey', { user: currentUserLabel }) }}
             </p>
             <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              {{ t('admin.openRouterVideo.noOwnedKeyHint') }}
+              {{ authStore.isAdmin ? t('admin.openRouterVideo.noOwnedKeyHint') : t('admin.openRouterVideo.noOwnedKeyAdminContact') }}
             </p>
           </template>
           <p v-if="models.length" class="mt-2 text-xs text-emerald-600 dark:text-emerald-400">
@@ -63,7 +63,7 @@
             {{ loadingModels ? t('admin.openRouterVideo.loading') : t('admin.openRouterVideo.refreshModels') }}
           </button>
           <button
-            v-if="!loadingCredential && !selectedOwnedKey"
+            v-if="!loadingCredential && !selectedOwnedKey && authStore.isAdmin"
             type="button"
             class="btn btn-primary whitespace-nowrap"
             :disabled="creatingCredential"
@@ -296,7 +296,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import { adminAPI } from '@/api/admin'
+import { keysAPI } from '@/api'
 import { buildGatewayUrl } from '@/api/url'
 import { useAuthStore } from '@/stores'
 import type { ApiKey } from '@/types'
@@ -473,14 +473,6 @@ function jobPath(jobID: string): string {
   return `/v1/videos/${encodeURIComponent(jobID)}`
 }
 
-function newIssueOperationKey(): string {
-  try {
-    return globalThis.crypto.randomUUID()
-  } catch {
-    return `openrouter-video-key-${Date.now()}-${Math.random().toString(36).slice(2)}`
-  }
-}
-
 async function loadOwnedGroup4Keys(): Promise<void> {
   const user = authStore.user
   if (!user) {
@@ -489,7 +481,7 @@ async function loadOwnedGroup4Keys(): Promise<void> {
   }
   const collected: ApiKey[] = []
   for (let page = 1; page <= 50; page += 1) {
-    const response = await adminAPI.apiKeys.listAdminAPIKeys(page, 100, {
+    const response = await keysAPI.list(page, 100, {
       group_id: 4,
       status: 'active',
     })
@@ -539,6 +531,10 @@ async function useSelectedOwnedKey(): Promise<void> {
 
 async function createAndUseOwnedKey(): Promise<void> {
   if (creatingCredential.value) return
+  if (!authStore.isAdmin) {
+    errorMessage.value = t('admin.openRouterVideo.adminOnlyCreateKey')
+    return
+  }
   const user = authStore.user
   if (!user) {
     errorMessage.value = t('admin.openRouterVideo.currentUserMissing')
@@ -547,16 +543,8 @@ async function createAndUseOwnedKey(): Promise<void> {
   creatingCredential.value = true
   errorMessage.value = ''
   try {
-    const result = await adminAPI.apiKeys.issueAPIKey(
-      {
-        user_id: user.id,
-        name: 'OpenRouter 视频页面',
-        group_id: 4,
-      },
-      newIssueOperationKey(),
-    )
-    const created = result.api_key
-    const createdKey = result.plaintext_key || created?.key || ''
+    const created = await keysAPI.create('OpenRouter 视频页面', 4)
+    const createdKey = created.key || ''
     if (created?.id && createdKey) {
       ownedGroup4Keys.value = [
         created,

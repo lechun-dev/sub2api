@@ -84,9 +84,10 @@ func RegisterUserRoutes(
 		{
 			keys.GET("", h.APIKey.List)
 			keys.GET("/:id", h.APIKey.GetByID)
-			keys.POST("", h.APIKey.Create)
-			keys.PUT("/:id", h.APIKey.Update)
-			keys.DELETE("/:id", h.APIKey.Delete)
+			// 普通用户只读 API Key；创建、编辑、删除仅管理员可操作。
+			keys.POST("", middleware.AdminOnly(), h.APIKey.Create)
+			keys.PUT("/:id", middleware.AdminOnly(), h.APIKey.Update)
+			keys.DELETE("/:id", middleware.AdminOnly(), h.APIKey.Delete)
 		}
 
 		// 用户可用分组（非管理员接口）

@@ -8,6 +8,8 @@ export default {
     ownedKeyHint: '不需要手动填写；额度与 usage 记在这把 key 名下。',
     noOwnedKey: '{user} 名下还没有绑定 openrouter 分组的 active API Key',
     noOwnedKeyHint: '点右侧按钮一键为当前用户创建并绑定 group 4，之后无需再填 key。',
+    noOwnedKeyAdminContact: '请联系管理员为您创建并分配绑定 openrouter 分组的 API Key。',
+    adminOnlyCreateKey: '只有管理员可以创建 API Key',
     createOwnedKey: '一键创建 group 4 Key',
     creatingOwnedKey: '正在创建...',
     refreshModels: '刷新模型',
