@@ -1,15 +1,6 @@
 <template>
   <AppLayout>
     <div class="space-y-6">
-    <div>
-      <h1 class="text-2xl font-bold text-gray-900 dark:text-white">
-        {{ t('admin.openRouterVideo.title') }}
-      </h1>
-      <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-        {{ t('admin.openRouterVideo.description') }}
-      </p>
-    </div>
-
     <div v-if="errorMessage" class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300">
       {{ errorMessage }}
     </div>
