@@ -19,6 +19,7 @@ import (
 )
 
 const openRouterVideoHistoryRetention = 7 * 24 * time.Hour
+const openRouterVideoHistoryObjectPrefix = "codex2api/video-history/"
 
 // OpenRouterVideoGeneration is the durable metadata for one OpenRouter video
 // job. The MP4 bytes are kept in a private file below the service data dir;
@@ -75,9 +76,20 @@ type OpenRouterVideoHistoryPollTask struct {
 // history. Metadata stays in PostgreSQL; files are only reachable through the
 // authenticated history download endpoint.
 type OpenRouterVideoHistoryService struct {
-	repo OpenRouterVideoHistoryRepository
-	root string
-	now  func() time.Time
+	repo               OpenRouterVideoHistoryRepository
+	root               string
+	now                func() time.Time
+	imageStorageConfig config.ImageStorageConfig
+	objectStorage      OpenRouterVideoObjectStorage
+}
+
+// OpenRouterVideoObjectStorage is the optional S3-compatible storage side of
+// video history. The existing S3ImageStorage implements it; local development
+// and unit tests simply leave objectStorage nil and use the private data dir.
+type OpenRouterVideoObjectStorage interface {
+	ImageStorage
+	GetObject(ctx context.Context, key string) (io.ReadCloser, error)
+	DeleteObject(ctx context.Context, key string) error
 }
 
 func NewOpenRouterVideoHistoryService(repo OpenRouterVideoHistoryRepository, cfg *config.Config) *OpenRouterVideoHistoryService {
@@ -89,7 +101,22 @@ func NewOpenRouterVideoHistoryService(repo OpenRouterVideoHistoryRepository, cfg
 	if abs, err := filepath.Abs(root); err == nil {
 		root = abs
 	}
-	return &OpenRouterVideoHistoryService{repo: repo, root: root, now: time.Now}
+	var imageStorageConfig config.ImageStorageConfig
+	if cfg != nil {
+		imageStorageConfig = cfg.ImageStorage
+	}
+	return &OpenRouterVideoHistoryService{
+		repo: repo, root: root, now: time.Now, imageStorageConfig: imageStorageConfig,
+	}
+}
+
+// ProvideOpenRouterVideoHistoryService is the Wire provider used by the app:
+// it constructs the history service and enables private OSS when image_storage
+// credentials (endpoint/bucket/key) are configured.
+func ProvideOpenRouterVideoHistoryService(repo OpenRouterVideoHistoryRepository, cfg *config.Config, factory ImageStorageFactory) *OpenRouterVideoHistoryService {
+	service := NewOpenRouterVideoHistoryService(repo, cfg)
+	service.ConfigureObjectStorage(factory)
+	return service
 }
 
 func (s *OpenRouterVideoHistoryService) Root() string {
@@ -97,6 +124,31 @@ func (s *OpenRouterVideoHistoryService) Root() string {
 		return ""
 	}
 	return s.root
+}
+
+// ConfigureObjectStorage enables the private S3-compatible OSS backend when
+// image_storage credentials are present. It intentionally ignores the image
+// feature's Enabled toggle: video history can use the same private bucket
+// without enabling the unrelated async image task feature.
+func (s *OpenRouterVideoHistoryService) ConfigureObjectStorage(factory ImageStorageFactory) {
+	if s == nil || factory == nil || !s.imageStorageConfig.IsConfigured() {
+		return
+	}
+	storage, err := factory(context.Background(), &s.imageStorageConfig)
+	if err != nil {
+		log.Printf("[openrouter-video-history] create OSS storage client failed: %v", err)
+		return
+	}
+	objectStorage, ok := storage.(OpenRouterVideoObjectStorage)
+	if !ok {
+		log.Printf("[openrouter-video-history] configured storage does not support object read/delete")
+		return
+	}
+	s.objectStorage = objectStorage
+}
+
+func (s *OpenRouterVideoHistoryService) objectKey(fileName string) string {
+	return openRouterVideoHistoryObjectPrefix + filepath.Base(fileName)
 }
 
 func (s *OpenRouterVideoHistoryService) Create(ctx context.Context, generation *OpenRouterVideoGeneration) error {
@@ -192,9 +244,46 @@ func (s *OpenRouterVideoHistoryService) Delete(ctx context.Context, id int64) (*
 		return nil, err
 	}
 	if generation != nil && strings.TrimSpace(generation.FileName) != "" {
-		_ = os.Remove(s.filePath(generation.FileName))
+		if err := s.removeStoredFile(ctx, generation.FileName); err != nil {
+			log.Printf("[openrouter-video-history] delete %s failed: %v", generation.JobID, err)
+		}
 	}
 	return generation, nil
+}
+
+func (s *OpenRouterVideoHistoryService) removeStoredFile(ctx context.Context, fileName string) error {
+	if s == nil || strings.TrimSpace(fileName) == "" {
+		return nil
+	}
+	if s.objectStorage != nil {
+		return s.objectStorage.DeleteObject(ctx, s.objectKey(fileName))
+	}
+	err := os.Remove(s.filePath(fileName))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+// OpenContent opens the retained MP4 from private OSS, falling back to the
+// local data dir for local development/unit tests.
+func (s *OpenRouterVideoHistoryService) OpenContent(ctx context.Context, generation *OpenRouterVideoGeneration) (io.ReadCloser, error) {
+	if s == nil || generation == nil || strings.TrimSpace(generation.FileName) == "" {
+		return nil, os.ErrNotExist
+	}
+	if s.objectStorage != nil {
+		reader, err := s.objectStorage.GetObject(ctx, s.objectKey(generation.FileName))
+		if err == nil {
+			return reader, nil
+		}
+		// Legacy local files remain downloadable until the next content fetch
+		// re-uploads them to OSS.
+		if local, localErr := os.Open(s.filePath(generation.FileName)); localErr == nil {
+			return local, nil
+		}
+		return nil, err
+	}
+	return os.Open(s.filePath(generation.FileName))
 }
 
 func (s *OpenRouterVideoHistoryService) FilePath(generation *OpenRouterVideoGeneration) (string, error) {
@@ -230,7 +319,9 @@ func (s *OpenRouterVideoHistoryService) CleanupExpired(ctx context.Context) erro
 		for i := range items {
 			g := &items[i]
 			if strings.TrimSpace(g.FileName) != "" {
-				_ = os.Remove(s.filePath(g.FileName))
+				if err := s.removeStoredFile(ctx, g.FileName); err != nil {
+					return err
+				}
 			}
 			if err := s.repo.ClearOpenRouterVideoGenerationFile(ctx, g.ID); err != nil {
 				return err
@@ -263,6 +354,9 @@ func (s *OpenRouterVideoHistoryService) StartWorker(ctx context.Context, baseURL
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			if err := s.CleanupExpired(ctx); err != nil {
+				log.Printf("[openrouter-video-history] cleanup expired failed: %v", err)
+			}
 			s.pollPendingHistory(ctx, client, baseURL)
 		}
 	}
@@ -337,8 +431,17 @@ func (s *OpenRouterVideoHistoryService) BeginContentCapture(ctx context.Context,
 	if err != nil || generation == nil {
 		return nil, err
 	}
-	if strings.TrimSpace(generation.FileName) != "" {
-		if info, statErr := os.Stat(s.filePath(generation.FileName)); statErr == nil && info.Size() > 0 {
+	if name := strings.TrimSpace(generation.FileName); name != "" {
+		alreadyStored := false
+		if s.objectStorage != nil {
+			if reader, getErr := s.objectStorage.GetObject(ctx, s.objectKey(name)); getErr == nil {
+				_ = reader.Close()
+				alreadyStored = true
+			}
+		} else if info, statErr := os.Stat(s.filePath(name)); statErr == nil && info.Size() > 0 {
+			alreadyStored = true
+		}
+		if alreadyStored {
 			return nil, nil
 		}
 	}
@@ -397,6 +500,27 @@ func (c *OpenRouterVideoContentCapture) Commit(ctx context.Context, contentType 
 	_ = os.Chmod(c.tempPath, 0600)
 	if strings.TrimSpace(contentType) == "" {
 		contentType = "video/mp4"
+	}
+	if c.service.objectStorage != nil {
+		data, err := os.ReadFile(c.tempPath)
+		if err != nil {
+			c.Abort()
+			return err
+		}
+		objectKey := c.service.objectKey(c.finalName)
+		if _, err := c.service.objectStorage.Save(ctx, objectKey, contentType, data); err != nil {
+			c.Abort()
+			return err
+		}
+		if err := c.service.repo.SetOpenRouterVideoGenerationFile(ctx, c.jobID, c.finalName, contentType, c.size); err != nil {
+			_ = c.service.objectStorage.DeleteObject(ctx, objectKey)
+			c.Abort()
+			return err
+		}
+		_ = os.Remove(c.tempPath)
+		_ = os.Remove(c.service.filePath(c.finalName))
+		c.tempPath = ""
+		return nil
 	}
 	finalPath := c.service.filePath(c.finalName)
 	if err := os.Rename(c.tempPath, finalPath); err != nil {

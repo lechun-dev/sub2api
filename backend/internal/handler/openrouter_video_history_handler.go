@@ -2,8 +2,8 @@ package handler
 
 import (
 	"context"
+	"io"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 
@@ -108,20 +108,21 @@ func (h *OpenAIGatewayHandler) OpenRouterVideoHistoryContent(c *gin.Context) {
 		response.Error(c, http.StatusNotFound, "Video history entry not found")
 		return
 	}
-	path, err := h.openRouterVideoHistory.FilePath(generation)
+	reader, err := h.openRouterVideoHistory.OpenContent(c.Request.Context(), generation)
 	if err != nil {
 		response.Error(c, http.StatusNotFound, "Video file has expired or was deleted")
 		return
 	}
-	if _, err := os.Stat(path); err != nil {
-		response.Error(c, http.StatusNotFound, "Video file has expired or was deleted")
-		return
-	}
+	defer reader.Close()
 	if ct := strings.TrimSpace(generation.ContentType); ct != "" {
 		c.Header("Content-Type", ct)
 	}
+	if generation.FileSize > 0 {
+		c.Header("Content-Length", strconv.FormatInt(generation.FileSize, 10))
+	}
 	c.Header("Content-Disposition", `attachment; filename="openrouter-video.mp4"`)
-	c.File(path)
+	c.Status(http.StatusOK)
+	_, _ = io.Copy(c.Writer, reader)
 }
 
 func (h *OpenAIGatewayHandler) recordOpenRouterVideoHistoryCreated(
