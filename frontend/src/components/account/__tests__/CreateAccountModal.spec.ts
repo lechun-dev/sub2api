@@ -872,9 +872,40 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     const labels = (testid: string) =>
       wrapper.get(`[data-testid="${testid}"]`).findAll('button').map(button => button.text().trim())
     expect(labels('platform-row-cn')).toEqual(['Kimi', 'Zhipu GLM', 'DeepSeek', 'MiniMax'])
-    expect(labels('platform-row-aggregators')).toEqual(['OpenCode', 'Command Code', 'Cline', 'OpenRouter', 'Ollama'])
+    expect(labels('platform-row-aggregators')).toEqual(['OpenCode', 'Command Code', 'Cline', 'OpenRouter', 'Ollama', 'Muse'])
     // Ollama Cloud 有专属表单（双额度模式），不得再由平台清单生成一个通用按钮。
     expect(wrapper.find('[data-testid="platform-button-ollama_cloud"]').exists()).toBe(false)
+  })
+
+  it('creates a Muse Meta API account with the API key in account credentials', async () => {
+    const wrapper = mountModal()
+    await wrapper.get('[data-testid="platform-button-muse"]').trigger('click')
+    await wrapper.get('form#create-account-form input[type="text"]').setValue('muse-meta')
+    await wrapper.get('[data-testid="muse-meta-api-key"]').setValue('sk-meta')
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+
+    const payload = createAccountMock.mock.calls[0]?.[0]
+    expect(payload?.platform).toBe('muse')
+    expect(payload?.type).toBe('apikey')
+    expect(payload?.credentials?.api_key).toBe('sk-meta')
+    expect(payload?.credentials).not.toHaveProperty('muse2api_account_id')
+  })
+
+  it('creates a Muse subscription account with the sidecar account id', async () => {
+    const wrapper = mountModal()
+    await wrapper.get('[data-testid="platform-button-muse"]').trigger('click')
+    await wrapper.get('[data-testid="muse-account-type-subscription"]').trigger('click')
+    await wrapper.get('form#create-account-form input[type="text"]').setValue('muse-sub')
+    await wrapper.get('[data-testid="muse-subscription-account-id"]').setValue('acc_test1')
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+
+    const payload = createAccountMock.mock.calls[0]?.[0]
+    expect(payload?.platform).toBe('muse')
+    expect(payload?.type).toBe('muse_subscription')
+    expect(payload?.credentials?.muse2api_account_id).toBe('acc_test1')
+    expect(payload?.credentials).not.toHaveProperty('api_key')
   })
 
   it('creates a Cline account without an account type and with only the Chat Completions endpoint', async () => {

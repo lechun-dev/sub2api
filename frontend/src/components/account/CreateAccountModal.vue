@@ -290,6 +290,78 @@
             <PlatformIcon platform="ollama_cloud" size="sm" />
             Ollama
           </button>
+          <button
+            type="button"
+            data-testid="platform-button-muse"
+            @click="selectMusePlatform()"
+            :class="[
+              'flex flex-1 items-center justify-center gap-2 rounded-md px-3 py-2.5 text-sm font-medium transition-all',
+              form.platform === 'muse'
+                ? 'bg-white text-primary-600 shadow-sm dark:bg-dark-600 dark:text-primary-400'
+                : 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200'
+            ]"
+          >
+            <PlatformIcon platform="muse" size="sm" />
+            Muse
+          </button>
+        </div>
+      </div>
+
+      <!-- Muse: Meta Model API 与 muse.ai 订阅两种账号类型 -->
+      <div v-if="form.platform === 'muse'" class="mt-4 space-y-4">
+        <div>
+          <label class="input-label">{{ t('admin.accounts.muse.typeLabel') }}</label>
+          <div class="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <button
+              type="button"
+              data-testid="muse-account-type-meta"
+              class="rounded-lg border p-3 text-left transition-colors"
+              :class="museAccountType === 'meta_api'
+                ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/20'
+                : 'border-gray-200 hover:border-gray-300 dark:border-dark-600'"
+              @click="selectMuseAccountType('meta_api')"
+            >
+              <p class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.accounts.muse.metaApiTitle') }}</p>
+              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.accounts.muse.metaApiDesc') }}</p>
+            </button>
+            <button
+              type="button"
+              data-testid="muse-account-type-subscription"
+              class="rounded-lg border p-3 text-left transition-colors"
+              :class="museAccountType === 'muse_subscription'
+                ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/20'
+                : 'border-gray-200 hover:border-gray-300 dark:border-dark-600'"
+              @click="selectMuseAccountType('muse_subscription')"
+            >
+              <p class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.accounts.muse.subscriptionTitle') }}</p>
+              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.accounts.muse.subscriptionDesc') }}</p>
+            </button>
+          </div>
+        </div>
+        <div v-if="museAccountType === 'meta_api'">
+          <label class="input-label">{{ t('admin.accounts.muse.metaApiKey') }}</label>
+          <input
+            v-model="museMetaApiKey"
+            data-testid="muse-meta-api-key"
+            type="password"
+            autocomplete="off"
+            class="input mt-2 w-full"
+            :placeholder="t('admin.accounts.muse.metaApiKeyPlaceholder')"
+          />
+          <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.accounts.muse.metaApiHint') }}</p>
+        </div>
+        <div v-else>
+          <label class="input-label">{{ t('admin.accounts.muse.subscriptionAccountId') }}</label>
+          <input
+            v-model="museSubscriptionAccountId"
+            data-testid="muse-subscription-account-id"
+            type="text"
+            autocomplete="off"
+            class="input mt-2 w-full"
+            :placeholder="t('admin.accounts.muse.subscriptionAccountIdPlaceholder')"
+          />
+          <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.accounts.muse.subscriptionAccountIdHint') }}</p>
+          <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.accounts.muse.subscriptionHint') }}</p>
         </div>
       </div>
 
@@ -4671,6 +4743,9 @@ interface TempUnschedRuleForm {
 const step = ref(1)
 const submitting = ref(false)
 const accountCategory = ref<'oauth-based' | 'apikey' | 'bedrock' | 'service_account'>('oauth-based') // UI selection for account category
+const museAccountType = ref<'meta_api' | 'muse_subscription'>('meta_api')
+const museMetaApiKey = ref('')
+const museSubscriptionAccountId = ref('')
 const addMethod = ref<AddMethod>('oauth') // For oauth-based: 'oauth' or 'setup-token'
 const apiKeyBaseUrl = ref('https://api.anthropic.com')
 const apiKeyValue = ref('')
@@ -4864,6 +4939,18 @@ function selectOllamaCloudPlatform() {
   resetAdaptiveBaseUrls('ollama_cloud', ollamaAccountMode.value)
   modelRestrictionMode.value = 'whitelist'
   allowedModels.value = [...getModelsByPlatform('ollama_cloud')]
+}
+function selectMusePlatform() {
+  form.platform = 'muse'
+  form.type = 'apikey'
+  accountCategory.value = 'apikey'
+  museAccountType.value = 'meta_api'
+  museMetaApiKey.value = ''
+  museSubscriptionAccountId.value = ''
+}
+function selectMuseAccountType(type: 'meta_api' | 'muse_subscription') {
+  museAccountType.value = type
+  form.type = type === 'meta_api' ? 'apikey' : 'muse_subscription'
 }
 function selectGenericMultiProtocolPlatform(platform: string) {
   form.platform = platform
@@ -6375,6 +6462,32 @@ const handleVertexServiceAccountDrop = async (event: DragEvent) => {
 }
 
 const handleSubmit = async () => {
+  if (form.platform === 'muse') {
+    if (!form.name.trim()) {
+      appStore.showError(t('admin.accounts.pleaseEnterAccountName'))
+      return
+    }
+    if (museAccountType.value === 'meta_api') {
+      if (!museMetaApiKey.value.trim()) {
+        appStore.showError(t('admin.accounts.muse.metaApiKeyRequired'))
+        return
+      }
+      await createAccountAndFinish('muse', 'apikey', {
+        api_key: museMetaApiKey.value.trim(),
+        base_url: 'https://api.meta.ai',
+      })
+      return
+    }
+    if (!museSubscriptionAccountId.value.trim()) {
+      appStore.showError(t('admin.accounts.muse.subscriptionAccountIdRequired'))
+      return
+    }
+    await createAccountAndFinish('muse', 'muse_subscription', {
+      muse2api_account_id: museSubscriptionAccountId.value.trim(),
+    })
+    return
+  }
+
   // For OAuth-based type, handle OAuth flow (goes to step 2)
   if (isOAuthFlow.value) {
     if (!isGrokSSOInputMethod.value && !form.name.trim()) {

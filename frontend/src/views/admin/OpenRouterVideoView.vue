@@ -866,6 +866,9 @@ async function submitVideo(): Promise<void> {
     },
     extra,
   )
+  if (videoMode.value !== 'openrouter' && selectedAPIKeyId.value) {
+    body.api_key_id = selectedAPIKeyId.value
+  }
 
   cancelPolling()
   clearVideo()

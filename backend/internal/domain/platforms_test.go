@@ -15,6 +15,7 @@ var (
 		PlatformCommandCode,
 		PlatformCline,
 		PlatformOpenRouter,
+		PlatformMuse,
 		PlatformOllamaCloud,
 	}
 	legacyCompositePrecedence = []string{
@@ -23,6 +24,7 @@ var (
 		PlatformCommandCode,
 		PlatformCline,
 		PlatformOpenRouter,
+		PlatformMuse,
 		PlatformOllamaCloud,
 	}
 	legacyOpenAIGateway = []string{
@@ -30,6 +32,7 @@ var (
 		PlatformCommandCode,
 		PlatformCline,
 		PlatformOpenRouter,
+		PlatformMuse,
 		PlatformOllamaCloud,
 	}
 	legacyCNProviders    = []string{PlatformKimi, PlatformZhipu, PlatformDeepseek, PlatformMiniMax}
@@ -37,7 +40,7 @@ var (
 		PlatformAnthropic: "anthropic", PlatformOpenAI: "openai", PlatformGemini: "gemini",
 		PlatformAntigravity: "anthropic", PlatformGrok: "xai", PlatformKimi: "moonshot",
 		PlatformZhipu: "zhipu", PlatformDeepseek: "deepseek", PlatformMiniMax: "minimax",
-		PlatformOpenCodeGo: "opencode-go", PlatformTypeSafe: "typesafe", PlatformCommandCode: "", PlatformCline: "", PlatformOpenRouter: "openrouter", PlatformOllamaCloud: "",
+		PlatformOpenCodeGo: "opencode-go", PlatformTypeSafe: "typesafe", PlatformCommandCode: "", PlatformCline: "", PlatformOpenRouter: "openrouter", PlatformMuse: "", PlatformOllamaCloud: "",
 	}
 )
 

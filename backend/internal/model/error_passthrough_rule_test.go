@@ -22,6 +22,7 @@ func TestAllPlatformsIncludesEveryConcretePlatform(t *testing.T) {
 		"command_code",
 		"cline",
 		"openrouter",
+		"muse",
 		"ollama_cloud",
 	}, AllPlatforms())
 }

@@ -40,6 +40,8 @@ const (
 	PlatformCline = "cline"
 	// PlatformOpenRouter 是 OpenRouter 多模型聚合网关（Chat Completions / Responses / Anthropic）。
 	PlatformOpenRouter = "openrouter"
+	// PlatformMuse 是 muse.ai 订阅与 Meta Model API 的视频平台。
+	PlatformMuse = "muse"
 	// PlatformOllamaCloud 是 Ollama Cloud 订阅制聚合上游（多协议 API Key 网关）。
 	PlatformOllamaCloud = "ollama_cloud"
 	PlatformComposite   = "composite"
@@ -72,12 +74,13 @@ const (
 
 // Account type constants
 const (
-	AccountTypeOAuth          = "oauth"           // OAuth类型账号（full scope: profile + inference）
-	AccountTypeSetupToken     = "setup-token"     // Setup Token类型账号（inference only scope）
-	AccountTypeAPIKey         = "apikey"          // API Key类型账号
-	AccountTypeUpstream       = "upstream"        // 上游透传类型账号（通过 Base URL + API Key 连接上游）
-	AccountTypeBedrock        = "bedrock"         // AWS Bedrock 类型账号（通过 SigV4 签名或 API Key 连接 Bedrock，由 credentials.auth_mode 区分）
-	AccountTypeServiceAccount = "service_account" // Google Service Account 类型账号（用于 Vertex AI）
+	AccountTypeOAuth            = "oauth"             // OAuth类型账号（full scope: profile + inference）
+	AccountTypeSetupToken       = "setup-token"       // Setup Token类型账号（inference only scope）
+	AccountTypeAPIKey           = "apikey"            // API Key类型账号
+	AccountTypeUpstream         = "upstream"          // 上游透传类型账号（通过 Base URL + API Key 连接上游）
+	AccountTypeBedrock          = "bedrock"           // AWS Bedrock 类型账号（通过 SigV4 签名或 API Key 连接 Bedrock，由 credentials.auth_mode 区分）
+	AccountTypeServiceAccount   = "service_account"   // Google Service Account 类型账号（用于 Vertex AI）
+	AccountTypeMuseSubscription = "muse_subscription" // muse.ai 订阅类型账号（通过 muse2api sidecar 生成视频）
 )
 
 // Redeem type constants

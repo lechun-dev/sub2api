@@ -355,7 +355,6 @@ type ImageStorageConfig struct {
 // Meta Model API (pay-as-you-go API key) and the muse.ai subscription sidecar
 // (an existing muse2api deployment that holds browser subscription cookies).
 type MuseVideoConfig struct {
-	MetaAPIKey          string `mapstructure:"meta_api_key"`
 	MetaBaseURL         string `mapstructure:"meta_base_url"`
 	MetaProxyURL        string `mapstructure:"meta_proxy_url"`
 	SubscriptionBaseURL string `mapstructure:"subscription_base_url"`
@@ -2498,7 +2497,6 @@ func setDefaults() {
 	viper.SetDefault("image_storage.secret_access_key", "")
 	viper.SetDefault("image_storage.public_base_url", "")
 
-	viper.SetDefault("muse_video.meta_api_key", "")
 	viper.SetDefault("muse_video.meta_base_url", "https://api.meta.ai")
 	viper.SetDefault("muse_video.meta_proxy_url", "")
 	viper.SetDefault("muse_video.subscription_base_url", "")

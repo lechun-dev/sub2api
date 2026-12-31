@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -33,6 +34,7 @@ type museVideoCreateRequest struct {
 	Resolution  string `json:"resolution"`
 	Duration    int    `json:"duration"`
 	AspectRatio string `json:"aspect_ratio"`
+	APIKeyID    int64  `json:"api_key_id"`
 }
 
 var museVideoAspectRatios = []string{"16:9", "9:16", "4:3", "3:4", "1:1", "21:9"}
@@ -142,6 +144,28 @@ func (h *OpenAIGatewayHandler) MuseVideoCreate(c *gin.Context) {
 		response.Error(c, http.StatusBadRequest, "Unsupported aspect ratio")
 		return
 	}
+	if req.APIKeyID <= 0 {
+		response.Error(c, http.StatusBadRequest, "api_key_id is required for Muse video")
+		return
+	}
+	if h.apiKeyService == nil || h.gatewayService == nil {
+		response.Error(c, http.StatusServiceUnavailable, "Muse video account service is unavailable")
+		return
+	}
+	apiKey, err := h.apiKeyService.GetByID(c.Request.Context(), req.APIKeyID)
+	if err != nil || apiKey == nil || apiKey.UserID != subject.UserID || !apiKey.IsActive() {
+		response.Error(c, http.StatusForbidden, "API key is not available for this user")
+		return
+	}
+	if apiKey.GroupID == nil {
+		response.Error(c, http.StatusBadRequest, "API key has no group")
+		return
+	}
+	account, err := h.gatewayService.SelectMuseVideoAccount(c.Request.Context(), apiKey.GroupID, provider)
+	if err != nil {
+		response.Error(c, http.StatusServiceUnavailable, err.Error())
+		return
+	}
 
 	payload := map[string]any{
 		"model": req.Model, "prompt": req.Prompt, "duration": req.Duration,
@@ -153,13 +177,14 @@ func (h *OpenAIGatewayHandler) MuseVideoCreate(c *gin.Context) {
 	} else {
 		payload["aspect_ratio"] = req.AspectRatio
 		payload["resolution"] = req.Resolution
+		payload["account_id"] = strings.TrimSpace(account.GetCredential("muse2api_account_id"))
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
 		response.Error(c, http.StatusInternalServerError, "Failed to encode request")
 		return
 	}
-	resp, err := h.museVideoUpstreamRequest(c.Request.Context(), provider, http.MethodPost, "/v1/videos", body)
+	resp, err := h.museVideoUpstreamRequest(c.Request.Context(), provider, http.MethodPost, "/v1/videos", body, account)
 	if err != nil {
 		response.Error(c, http.StatusBadGateway, err.Error())
 		return
@@ -189,6 +214,7 @@ func (h *OpenAIGatewayHandler) MuseVideoCreate(c *gin.Context) {
 		JobID: id, UserID: subject.UserID, Provider: provider, Model: req.Model,
 		Prompt: req.Prompt, Resolution: req.Resolution, DurationSeconds: req.Duration,
 		AspectRatio: req.AspectRatio, Status: firstStringField(job, "status"),
+		APIKeyID: apiKey.ID, GroupID: *apiKey.GroupID, AccountID: account.ID,
 	}
 	if err := h.openRouterVideoHistory.Create(c.Request.Context(), generation); err != nil {
 		// The upstream job was accepted; do not hide it because the local history
@@ -202,8 +228,13 @@ func (h *OpenAIGatewayHandler) MuseVideoStatus(c *gin.Context) {
 	if !ok {
 		return
 	}
+	account, err := h.museVideoAccountForGeneration(c, generation)
+	if err != nil {
+		response.Error(c, http.StatusBadGateway, err.Error())
+		return
+	}
 	resp, err := h.museVideoUpstreamRequest(c.Request.Context(), generation.Provider, http.MethodGet,
-		"/v1/videos/"+url.PathEscape(generation.JobID), nil)
+		"/v1/videos/"+url.PathEscape(generation.JobID), nil, account)
 	if err != nil {
 		response.Error(c, http.StatusBadGateway, err.Error())
 		return
@@ -220,6 +251,9 @@ func (h *OpenAIGatewayHandler) MuseVideoStatus(c *gin.Context) {
 		return
 	}
 	h.museVideoApplyJobState(c.Request.Context(), generation, job)
+	if firstStringField(job, "status") == "completed" {
+		h.museVideoBillCompleted(c, generation)
+	}
 	response.Success(c, job)
 }
 
@@ -228,8 +262,13 @@ func (h *OpenAIGatewayHandler) MuseVideoContent(c *gin.Context) {
 	if !ok {
 		return
 	}
+	account, err := h.museVideoAccountForGeneration(c, generation)
+	if err != nil {
+		response.Error(c, http.StatusBadGateway, err.Error())
+		return
+	}
 	resp, err := h.museVideoUpstreamRequest(c.Request.Context(), generation.Provider, http.MethodGet,
-		"/v1/videos/"+url.PathEscape(generation.JobID)+"/content", nil)
+		"/v1/videos/"+url.PathEscape(generation.JobID)+"/content", nil, account)
 	if err != nil {
 		response.Error(c, http.StatusBadGateway, err.Error())
 		return
@@ -266,6 +305,7 @@ func (h *OpenAIGatewayHandler) MuseVideoContent(c *gin.Context) {
 	}
 	cost := museVideoUsageCost(generation.DurationSeconds)
 	_ = h.openRouterVideoHistory.RecordStatus(c.Request.Context(), generation.JobID, "completed", &cost, "")
+	h.museVideoBillCompleted(c, generation)
 }
 
 func (h *OpenAIGatewayHandler) museVideoOwnedGeneration(c *gin.Context) (*service.OpenRouterVideoGeneration, bool) {
@@ -296,6 +336,16 @@ func (h *OpenAIGatewayHandler) museVideoOwnedGeneration(c *gin.Context) (*servic
 	return generation, true
 }
 
+func (h *OpenAIGatewayHandler) museVideoAccountForGeneration(c *gin.Context, generation *service.OpenRouterVideoGeneration) (*service.Account, error) {
+	if generation == nil || generation.AccountID <= 0 {
+		return nil, fmt.Errorf("Muse video account is missing from history")
+	}
+	if h.gatewayService == nil {
+		return nil, fmt.Errorf("Muse video account service is unavailable")
+	}
+	return h.gatewayService.GetAccountByIDForMuse(c.Request.Context(), generation.AccountID)
+}
+
 func (h *OpenAIGatewayHandler) museVideoApplyJobState(ctx context.Context, generation *service.OpenRouterVideoGeneration, job map[string]any) {
 	status := normalizeMuseVideoStatus(firstStringField(job, "status"))
 	if status == "" {
@@ -317,13 +367,54 @@ func museVideoUsageCost(durationSeconds int) float64 {
 	return float64(durationSeconds) * 0.08
 }
 
-func (h *OpenAIGatewayHandler) museVideoUpstreamRequest(ctx context.Context, provider, method, path string, body []byte) (*http.Response, error) {
+// museVideoBillCompleted uses the existing gateway usage recorder (the same
+// video-cost path as OpenRouter) once per completed task. The billing claim is
+// the idempotency barrier for repeated status/content polling.
+func (h *OpenAIGatewayHandler) museVideoBillCompleted(c *gin.Context, generation *service.OpenRouterVideoGeneration) {
+	if h == nil || h.gatewayService == nil || h.apiKeyService == nil || generation == nil || generation.APIKeyID <= 0 {
+		return
+	}
+	ctx := c.Request.Context()
+	apiKey, err := h.apiKeyService.GetByID(ctx, generation.APIKeyID)
+	if err != nil || apiKey == nil || apiKey.UserID != generation.UserID {
+		return
+	}
+	account, err := h.gatewayService.GetAccountByIDForMuse(ctx, generation.AccountID)
+	if err != nil || account == nil {
+		return
+	}
+	claimed, err := h.gatewayService.ClaimGrokVideoBilling(ctx, generation.JobID, generation.UserID, apiKey.ID)
+	if err != nil || !claimed {
+		return
+	}
+	cost := museVideoUsageCost(generation.DurationSeconds)
+	result := &service.OpenAIForwardResult{
+		RequestID:            generation.JobID,
+		ResponseID:           generation.JobID,
+		Model:                generation.Model,
+		BillingModel:         generation.Model,
+		UpstreamModel:        generation.Model,
+		VideoCount:           1,
+		VideoStatus:          "completed",
+		VideoResolution:      generation.Resolution,
+		VideoDurationSeconds: generation.DurationSeconds,
+		VideoUpstreamCostUSD: &cost,
+	}
+	recordGrokMediaUsage(c, h, logger.L(), apiKey,
+		middleware2.AuthSubject{UserID: generation.UserID}, nil, account,
+		result, generation.Model, nil, generation.JobID)
+}
+
+func (h *OpenAIGatewayHandler) museVideoUpstreamRequest(ctx context.Context, provider, method, path string, body []byte, account *service.Account) (*http.Response, error) {
 	cfg := h.cfg.MuseVideo
 	base := ""
 	apiKey := ""
 	if provider == service.VideoGenerationProviderMetaAPI {
 		base = strings.TrimRight(strings.TrimSpace(cfg.MetaBaseURL), "/")
-		apiKey = strings.TrimSpace(cfg.MetaAPIKey)
+		if account == nil {
+			return nil, fmt.Errorf("Muse Meta API account is missing")
+		}
+		apiKey = strings.TrimSpace(account.GetCredential("api_key"))
 	} else {
 		base = strings.TrimRight(strings.TrimSpace(cfg.SubscriptionBaseURL), "/")
 		apiKey = strings.TrimSpace(cfg.SubscriptionAPIKey)

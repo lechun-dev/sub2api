@@ -84,6 +84,10 @@
     <circle cx="19" cy="18" r="2.5" />
     <path stroke-linecap="round" d="M7.3 11 16.5 7M7.3 13l9.2 4" />
   </svg>
+  <!-- Muse sparkle mark -->
+  <svg v-else-if="platform === 'muse'" :class="sizeClass" viewBox="0 0 24 24" fill="currentColor">
+    <path d="M12 2l2.2 7.8L22 12l-7.8 2.2L12 22l-2.2-7.8L2 12l7.8-2.2z" />
+  </svg>
   <!-- Composite group icon -->
   <svg v-else-if="platform === 'composite'" :class="sizeClass" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
     <circle cx="6" cy="12" r="3" />

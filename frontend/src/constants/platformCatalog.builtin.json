@@ -302,6 +302,12 @@
       }
     },
     {
+      "id": "muse",
+      "display_name": "Muse",
+      "gateway": "openai",
+      "cn_provider": false
+    },
+    {
       "id": "ollama_cloud",
       "display_name": "Ollama Cloud",
       "gateway": "openai",
@@ -346,6 +352,7 @@
     "command_code",
     "cline",
     "openrouter",
+    "muse",
     "ollama_cloud"
   ]
 }

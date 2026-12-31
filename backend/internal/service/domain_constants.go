@@ -53,6 +53,7 @@ const (
 	PlatformCommandCode = domain.PlatformCommandCode
 	PlatformCline       = domain.PlatformCline
 	PlatformOpenRouter  = domain.PlatformOpenRouter
+	PlatformMuse        = domain.PlatformMuse
 	// PlatformOllamaCloud 是 Ollama Cloud 订阅制聚合上游。
 	PlatformOllamaCloud = domain.PlatformOllamaCloud
 	PlatformComposite   = domain.PlatformComposite
@@ -180,12 +181,13 @@ func IsAllowedQuotaPlatform(s string) bool {
 
 // Account type constants
 const (
-	AccountTypeOAuth          = domain.AccountTypeOAuth          // OAuth类型账号（full scope: profile + inference）
-	AccountTypeSetupToken     = domain.AccountTypeSetupToken     // Setup Token类型账号（inference only scope）
-	AccountTypeAPIKey         = domain.AccountTypeAPIKey         // API Key类型账号
-	AccountTypeUpstream       = domain.AccountTypeUpstream       // 上游透传类型账号（通过 Base URL + API Key 连接上游）
-	AccountTypeBedrock        = domain.AccountTypeBedrock        // AWS Bedrock 类型账号（通过 SigV4 签名或 API Key 连接 Bedrock，由 credentials.auth_mode 区分）
-	AccountTypeServiceAccount = domain.AccountTypeServiceAccount // Google Service Account 类型账号（用于 Vertex AI）
+	AccountTypeOAuth            = domain.AccountTypeOAuth            // OAuth类型账号（full scope: profile + inference）
+	AccountTypeSetupToken       = domain.AccountTypeSetupToken       // Setup Token类型账号（inference only scope）
+	AccountTypeAPIKey           = domain.AccountTypeAPIKey           // API Key类型账号
+	AccountTypeUpstream         = domain.AccountTypeUpstream         // 上游透传类型账号（通过 Base URL + API Key 连接上游）
+	AccountTypeBedrock          = domain.AccountTypeBedrock          // AWS Bedrock 类型账号（通过 SigV4 签名或 API Key 连接 Bedrock，由 credentials.auth_mode 区分）
+	AccountTypeServiceAccount   = domain.AccountTypeServiceAccount   // Google Service Account 类型账号（用于 Vertex AI）
+	AccountTypeMuseSubscription = domain.AccountTypeMuseSubscription // muse.ai 订阅类型账号
 )
 
 // Redeem type constants
