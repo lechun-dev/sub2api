@@ -1,5 +1,6 @@
 <template>
-  <div class="space-y-6">
+  <AppLayout>
+    <div class="space-y-6">
     <div>
       <h1 class="text-2xl font-bold text-gray-900 dark:text-white">
         {{ t('admin.openRouterVideo.title') }}
@@ -288,8 +289,9 @@
         <summary class="cursor-pointer">{{ t('admin.openRouterVideo.rawResponse') }}</summary>
         <pre class="mt-2 overflow-x-auto rounded-lg bg-gray-50 p-3 dark:bg-dark-900">{{ JSON.stringify(job, null, 2) }}</pre>
       </details>
-    </section>
-  </div>
+      </section>
+    </div>
+  </AppLayout>
 </template>
 
 <script setup lang="ts">
@@ -298,6 +300,7 @@ import { useI18n } from 'vue-i18n'
 
 import { keysAPI } from '@/api'
 import { buildGatewayUrl } from '@/api/url'
+import AppLayout from '@/components/layout/AppLayout.vue'
 import { useAuthStore } from '@/stores'
 import type { ApiKey } from '@/types'
 import {
