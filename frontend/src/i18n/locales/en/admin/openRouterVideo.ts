@@ -19,7 +19,6 @@ export default {
     aspectRatio: 'Aspect ratio',
     defaultAspectRatio: 'Default',
     advanced: 'Advanced parameters (JSON, optional)',
-    advancedPlaceholder: '{"generate_audio": false}',
     advancedHint: 'Merged with the form; model, prompt, resolution, duration and aspect_ratio from the form win.',
     advancedInvalid: 'Advanced parameters must be a JSON object',
     costWarning: 'Submitting incurs real OpenRouter video charges; the final usage.cost is authoritative.',

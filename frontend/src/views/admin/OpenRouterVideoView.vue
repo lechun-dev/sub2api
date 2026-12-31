@@ -161,7 +161,7 @@
             v-model="advancedJSON"
             class="input mt-2 min-h-20 font-mono text-xs"
             rows="2"
-            :placeholder="t('admin.openRouterVideo.advancedPlaceholder')"
+            :placeholder="advancedPlaceholderExample"
           />
           <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
             {{ t('admin.openRouterVideo.advancedHint') }}
@@ -284,6 +284,7 @@ const { t } = useI18n()
 
 const API_KEY_STORAGE = 'sub2api.openRouterVideo.apiKey'
 const POLL_INTERVAL_MS = 5000
+const advancedPlaceholderExample = '{"generate_audio": false}'
 
 const apiKey = ref('')
 const models = ref<OpenRouterVideoModel[]>([])

@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { createI18n } from 'vue-i18n'
 
 import {
   buildVideoRequestBody,
@@ -11,6 +12,8 @@ import {
   videoDurationOptions,
   videoJobStatusKey,
 } from '../openRouterVideoHelpers'
+import zh from '@/i18n/locales/zh/admin/openRouterVideo'
+import en from '@/i18n/locales/en/admin/openRouterVideo'
 
 const model = {
   id: 'meta/muse-video-2',
@@ -70,5 +73,35 @@ describe('openRouterVideoHelpers', () => {
     expect(formatUsd(0.02)).toBe('$0.02')
     expect(formatUsd(0)).toBe('$0')
     expect(formatUsd(0.00001966)).toBe('$0.00001966')
+  })
+})
+
+describe('openRouterVideo locale messages', () => {
+  it('compiles every new zh/en message without vue-i18n placeholder errors', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const messages = { zh, en }
+    const i18n = createI18n({
+      legacy: false,
+      locale: 'zh',
+      messages,
+      missingWarn: false,
+      fallbackWarn: false,
+    })
+
+    const leafKeys = (value: unknown, prefix = ''): string[] => {
+      if (typeof value !== 'object' || value === null) return [prefix]
+      return Object.entries(value as Record<string, unknown>).flatMap(([key, child]) =>
+        leafKeys(child, prefix ? `${prefix}.${key}` : key),
+      )
+    }
+
+    for (const locale of ['zh', 'en'] as const) {
+      i18n.global.locale.value = locale
+      for (const key of leafKeys(messages[locale], 'openRouterVideo')) {
+        i18n.global.t(key, { count: 1, seconds: 1, status: 1 })
+      }
+    }
+    expect(warn).not.toHaveBeenCalled()
+    warn.mockRestore()
   })
 })

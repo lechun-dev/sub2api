@@ -19,7 +19,6 @@ export default {
     aspectRatio: '画幅',
     defaultAspectRatio: '默认',
     advanced: '高级参数（JSON，可选）',
-    advancedPlaceholder: '{"generate_audio": false}',
     advancedHint: '与表单合并；model、prompt、resolution、duration、aspect_ratio 以表单为准。',
     advancedInvalid: '高级参数必须是 JSON 对象',
     costWarning: '提交会实际产生 OpenRouter 视频费用，最终以完成后的 usage.cost 为准。',
